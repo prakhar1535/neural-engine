@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Training Monitor</title>
+<meta name="claude:search" content="A live monitor for a stickman walking AI training in Node: it replays the newest best brain with its neural network drawn as dots, and charts the best and average distance and the balance help per generation as training writes its log files.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: lab notebook watching an experiment run overnight
+   IDEA: the instrument panel next to a training rig
+   PICTURE: the newest champion replaying, brain dots above, with the progress charts beside it
+   COLOUR and TYPE: cream paper, ink, olive green progress, orange-red negative, amber help staircase; Nunito
+   LAYOUT: stage + side panel, as ai.html */
+:root{color-scheme:light dark;--bg:light-dark(#faf7ef,#17160f);--ink:light-dark(#222018,#f1ede0);--far:light-dark(#8d8b84,#77756c);
+ --sand:light-dark(#f3e6cf,#3a3326);--green:light-dark(#8aa61c,#b5d33a);--red:#d2471f;--amber:light-dark(#c98a12,#e8b04a);--track:light-dark(#efe2c8,#2c2a20);--card:light-dark(#fffdf7,#201f17)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Nunito,system-ui,sans-serif;overflow-x:clip}
+.top{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:16px;padding:16px max(3vw,14px)}
+@media(max-width:900px){.top{grid-template-columns:minmax(0,1fr)}}
+.stage{position:relative;height:min(86vh,760px);min-height:480px;border-radius:16px;background:var(--card);overflow:hidden}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%}
+.hud{position:absolute;top:12px;left:16px;right:16px;pointer-events:none}
+.row{display:flex;justify-content:space-between;gap:12px}
+h1{margin:0;font-size:clamp(26px,4vw,38px);line-height:1.05;font-weight:800}
+.dist{font-weight:800;color:var(--green);font-size:clamp(26px,4vw,38px);line-height:1.05;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.dist small{display:block;font-size:13px;color:var(--far)}
+.bar{height:10px;margin-top:8px;background:var(--track);border-radius:99px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--green)}
+.sub{margin:6px 0 0;font-size:14px;color:var(--far);font-weight:600}
+aside{display:flex;flex-direction:column;gap:12px}
+.box{background:var(--card);border-radius:16px;padding:14px 16px}
+.box h3{margin:0 0 8px;font-size:17px}
+label{display:flex;justify-content:space-between;align-items:center;gap:8px;font-weight:600}
+select{font:700 16px Nunito,system-ui,sans-serif;min-height:44px;border-radius:12px;border:1.5px solid var(--far);background:var(--bg);color:var(--ink);padding:6px 12px;max-width:200px}
+select:focus-visible{outline:3px solid var(--green);outline-offset:2px}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;margin:0}
+.stats div{display:flex;flex-direction:column}.stats dt{font-size:13px;color:var(--far);font-weight:600}.stats dd{margin:0;font-size:22px;font-weight:800;font-variant-numeric:tabular-nums}
+.fig{position:relative;height:150px}.fig canvas{position:absolute;inset:0;width:100%;height:100%}
+#log{margin:0;padding:0;list-style:none;font-size:14px;max-height:220px;overflow:auto;font-variant-numeric:tabular-nums}
+#log li{padding:3px 0;border-bottom:1px solid var(--track)}
+.live{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--far);margin-right:6px;vertical-align:middle}.live.on{background:var(--green)}
+</style>
+</head>
+<body>
+<div class="top">
+ <div class="stage" id="stage"><canvas id="c" aria-label="Replay of the newest best brain, with its neurons drawn as dots"></canvas>
+  <div class="hud"><div class="row"><div><h1 id="gen">Waiting…</h1><p class="sub" id="watch">Looking for a training run</p></div>
+   <div class="dist"><span id="dist">0.0</span><small id="of"></small></div></div><div class="bar"><i id="prog"></i></div></div>
+ </div>
+ <aside>
+  <div class="box"><h3><span class="live" id="liveDot"></span>Training run</h3>
+   <label>Run <select id="run"></select></label>
+   <p class="sub" id="status">Connecting…</p>
+   <button id="refBtn" style="margin-top:10px;font:700 16px Nunito,system-ui,sans-serif;min-height:44px;border-radius:12px;border:1.5px solid var(--far);background:var(--bg);color:var(--ink);padding:6px 12px;cursor:pointer">Show the reference walk</button></div>
+  <div class="box"><dl class="stats">
+   <div><dt id="roundLabel">Generation</dt><dd id="sGen">–</dd></div>
+   <div><dt>Balance help</dt><dd id="sHelp">–</dd></div>
+   <div><dt>Best, last 50</dt><dd id="sBest">–</dd></div>
+   <div><dt>Average, last 50</dt><dd id="sMean">–</dd></div>
+   <div><dt>At this help for</dt><dd id="sStuck">–</dd></div>
+   <div><dt>Speed</dt><dd id="sRate">–</dd></div>
+   <div><dt>Style match, newest</dt><dd id="sMatch">–</dd></div>
+   <div><dt>Step length, newest</dt><dd id="sStride">–</dd></div>
+  </dl></div>
+  <div class="box"><h3>Distance per generation</h3><div class="fig"><canvas id="chart"></canvas></div>
+   <p class="sub">Green: best brain. Grey: average brain. Dashed: next help step (20 m).</p></div>
+  <div class="box"><h3>Walk style: how much it moves like the reference</h3><div class="fig" style="height:120px"><canvas id="style"></canvas></div>
+   <p class="sub" id="styleNote">Each dot is a saved brain, replayed here and compared with the animated walk: 1 = a perfect copy.</p></div>
+  <div class="box"><h3>Balance help coming off</h3><div class="fig" style="height:110px"><canvas id="help"></canvas></div></div>
+  <div class="box"><h3>Log</h3><ul id="log"></ul></div>
+ </aside>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/planck@1.5.1/dist/planck.min.js"></script>
+<script>window.planck||document.write('<script src="../node_modules/planck/dist/planck.min.js"><\/script>')</script>
+<script src="walker.js"></script><script src="gait.js"></script><script src="ai.js"></script><script src="render.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id),c=$('c'),ctx=c.getContext('2d'),stage=$('stage'),pal=Render.palette();
+const MUSCLES=['L hip','L knee','L ankle','R hip','R knee','R ankle','L shoulder','L elbow','R shoulder','R elbow'];
+let style={},evalCur=null,showRef=false,rows=[],cks=[],watch=null,watchCk=null,pause=0,camX=1,camY=0,acc=0,last=0,W=0,H=0,rate=null,prevCount=null,prevAt=0,lastChange=0;
+
+// ---- data: the run's CSV log (one row per generation/update) and its brain snapshots
+async function poll(){
+ try{
+  const runs=await (await fetch('runs/')).json(),sel=$('run'),keep=sel.value;
+  if(sel.options.length!==runs.length||[...sel.options].some((o,i)=>o.value!==runs[i].name)){
+   sel.replaceChildren(...runs.map(r=>{const o=document.createElement('option');o.value=o.textContent=r.name;return o}));
+   sel.value=runs.some(r=>r.name===keep)?keep:runs[0]?.name||'';
+  }
+  const name=sel.value;if(!name)return;
+  const csv=await (await fetch(`runs/${encodeURIComponent(name)}.csv`)).text(),lines=csv.trim().split('\n'),head=lines[0].split(',');
+  const col=k=>head.indexOf(k),num=(r,...ks)=>{for(const k of ks){const i=col(k);if(i>=0)return +r[i]}return NaN};
+  const fresh=lines.slice(1).map(l=>l.split(',')).filter(r=>r.length===head.length).map(r=>({
+   round:+r[0],best:num(r,'best_walked_m','test_walked_m'),mean:num(r,'mean_m','mean_practice_m'),help:num(r,'balance_help'),fell:num(r,'fell')}));
+  const now=performance.now();
+  if(prevCount!=null&&fresh.length!==prevCount)rate=(fresh.length-prevCount)/((now-prevAt)/60000);
+  if(prevCount==null||fresh.length!==prevCount){prevCount=fresh.length;prevAt=now;lastChange=now}
+  rows=fresh;
+  const text=await (await fetch(`runs/${encodeURIComponent(name)}.checkpoints.jsonl`)).text();
+  cks=text.split('\n').flatMap(l=>{try{return l?[JSON.parse(l)]:[]}catch(e){return[]}}); // last line may be half-written
+  if(!watch&&(cks.length||showRef))startWatch();
+  update();
+ }catch(e){$('status').textContent='Can\'t reach the training files. Start "node serve.js" in the repo folder and open this page from localhost.'}
+}
+$('run').onchange=()=>{rows=[];cks=[];style={};evalCur=null;watch=null;prevCount=null;rate=null;$('log').innerHTML='';poll()};
+
+// ---- side panel numbers, charts and log
+function update(){
+ if(!rows.length)return;
+ const r=rows.at(-1),tail=rows.slice(-50),ck=cks.at(-1),unit=ck?AI.TASKS[ck.task].unit:'m',rl=ck?.roundsAre==='updates';
+ const since=rows.findLastIndex(x=>x.help!==r.help);
+ $('roundLabel').textContent=rl?'Update':'Generation';
+ $('sGen').textContent=r.round.toLocaleString();
+ $('sHelp').textContent=`${r.help} (${Math.round(r.help/2)}%)`;
+ $('sBest').textContent=Math.max(...tail.map(x=>x.best)).toFixed(1)+' '+unit;
+ $('sMean').textContent=(tail.reduce((s,x)=>s+x.mean,0)/tail.length).toFixed(1)+' '+unit;
+ $('sStuck').textContent=`${(rows.length-1-since).toLocaleString()} ${rl?'upd.':'gen.'}`;
+ $('sRate').textContent=rate?`${Math.round(rate)}/min`:'–';
+ const live=performance.now()-lastChange<15000;$('liveDot').classList.toggle('on',live);
+ $('status').textContent=live?`Training is running. ${cks.length} snapshots saved.`:`No new data for a while: training has probably finished or stopped.`;
+ // log: every change of help, newest first
+ const items=[];let prev=null;
+ for(const x of rows){if(x.help!==prev){items.push(`${rl?'Update':'Gen'} ${x.round.toLocaleString()}: balance help ${x.help}${prev==null?' (start)':' ↓'}`);prev=x.help}}
+ items.push(`${rl?'Update':'Gen'} ${r.round.toLocaleString()}: best ${r.best.toFixed(1)} ${unit}, average ${r.mean.toFixed(1)} ${unit}`);
+ $('log').replaceChildren(...items.reverse().map(t=>{const li=document.createElement('li');li.textContent=t;return li}));
+ drawCharts();
+}
+function chart(cv,fn){const d=devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;if(!w)return;cv.width=w*d;cv.height=h*d;const x=cv.getContext('2d');x.setTransform(d,0,0,d,0,0);fn(x,w,h,pal(performance.now()))}
+function drawCharts(){
+ drawStyle();
+ // thin the data to about one point per pixel so long runs stay fast
+ const step=Math.max(1,Math.floor(rows.length/600)),pts=rows.filter((_,i)=>i%step===0||i===rows.length-1),n=Math.max(2,rows.length);
+ chart($('chart'),(x,w,h,v)=>{
+  const max=Math.max(26,...pts.map(p=>p.best)),X=r=>6+r/(n-1)*(w-12),Y=m=>h-10-m/max*(h-18);
+  x.strokeStyle=v('--far');x.setLineDash([4,4]);x.beginPath();x.moveTo(0,Y(20));x.lineTo(w,Y(20));x.stroke();x.setLineDash([]);
+  for(const [k,col] of [['mean','--far'],['best','--green']]){x.strokeStyle=v(col);x.lineWidth=1.5;x.beginPath();pts.forEach((p,i)=>x.lineTo(X(i*step),Y(p[k])));x.stroke()}
+ });
+ chart($('help'),(x,w,h,v)=>{
+  const X=r=>6+r/(n-1)*(w-12),Y=a=>h-14-a/200*(h-24);
+  x.strokeStyle=v('--amber');x.lineWidth=2.5;x.beginPath();let py=null;
+  pts.forEach((p,i)=>{const xx=X(i*step),yy=Y(p.help);if(py!=null)x.lineTo(xx,py);x.lineTo(xx,yy);py=yy});x.stroke();
+  x.fillStyle=v('--far');x.font='600 12px Nunito,system-ui';x.fillText('200',4,Y(200)+10);x.fillText('0 = walks alone',w-96,Y(0)+12);
+ });
+}
+
+// ---- walk style: replay each saved brain off-screen (a few ms per frame) and measure its quality
+function evaluate(ms){
+ const end=performance.now()+ms;
+ while(performance.now()<end){
+  if(!evalCur){const ck=[...cks].reverse().find(k=>k.task==='walk'&&!style[k.round]);if(!ck)return; // newest first
+   evalCur={ck,a:AI.attempt(Float32Array.from(ck.genome),ck.help,null,undefined,ck.task)}}
+  for(let i=0;i<60&&!evalCur.a.done;i++)evalCur.a.step();
+  if(evalCur.a.done){style[evalCur.ck.round]=evalCur.a.quality();evalCur=null;drawStyle()}
+ }
+}
+function drawStyle(){
+ const pts=Object.entries(style).map(([r,q])=>({r:+r,...q})).sort((a,b)=>a.r-b.r),n=Math.max(1,rows.at(-1)?.round||pts.at(-1)?.r||1);
+ if(pts.length){const q=pts.at(-1);$('sMatch').textContent=q.match.toFixed(2);$('sStride').textContent=q.stride.toFixed(2)+' m'}
+ $('styleNote').textContent=`${pts.length} of ${cks.filter(k=>k.task==='walk').length} saved brains measured. 1 = a perfect copy of the animated walk; its own steps are 0.50 m.`;
+ chart($('style'),(x,w,h,v)=>{
+  const X=r=>6+r/n*(w-12),Y=m=>h-10-m*(h-18);
+  x.strokeStyle=v('--far');x.setLineDash([4,4]);x.beginPath();x.moveTo(0,Y(1));x.lineTo(w,Y(1));x.stroke();x.setLineDash([]);
+  x.fillStyle=v('--green');for(const p of pts){x.beginPath();x.arc(X(p.r),Y(p.match),2.5,0,7);x.fill()}
+  x.fillStyle=v('--far');x.font='600 12px Nunito,system-ui';x.fillText('1 = like the reference',w-128,Y(1)-4);x.fillText('0',4,Y(0));
+ });
+}
+
+// ---- the replay: the newest snapshot of the best brain, restarted when it ends
+// The reference walk: the coach (gait.js), a walking controller that really walks in our physics with no help.
+// The AI is rewarded for commanding its muscles the way the coach would, in the AI's own situation.
+
+$('refBtn').onclick=()=>{showRef=!showRef;$('refBtn').textContent=showRef?'Back to the AI':'Show the reference walk';watch=null;if(showRef||cks.length)startWatch()};
+function startWatch(){
+ if(showRef){watchCk={task:'walk',round:0,help:0,roundsAre:'reference'};const coach=Gait.coach();const w=AI.attempt(null,0,obs=>[obs,[],coach(w.sim)]);watch=w;camX=Walker.START_X;pause=0;return}
+ const ck=cks.at(-1);watchCk=ck;watch=AI.attempt(Float32Array.from(ck.genome),ck.help,null,undefined,ck.task);camX=Walker.START_X;pause=0}
+const tint=(x,a)=>x>=0?`rgba(138,166,28,${a})`:`rgba(210,71,31,${a})`;
+function brain(v,top,h){
+ const a=watch;if(!a?.acts)return;
+ const acts=a.acts,g=a.genome,xs=[W*0.16,W*0.5,W*0.82],col=[];let k=0;
+ col.push(Walker.SENSES.map(([n,len])=>{const s=acts[0].slice(k,k+len),from=k;k+=len;return{v:s.reduce((p,q)=>p+q,0)/len,label:n,from,len}}));
+ col.push(Array.from(acts[1],x=>({v:x})));col.push(Array.from(acts[2],(x,i)=>({v:x,label:MUSCLES[i]})));
+ const pos=col.map((L,l)=>L.map((n,i)=>[xs[l],top+(i+0.5)*h/L.length]));
+ ctx.lineWidth=1;
+ for(let l=1;l<3;l++)col[l].forEach((n,j)=>col[l-1].forEach((m,i)=>{
+  const w=l===1?Array.from({length:m.len},(_,q)=>AI.weight(g,1,m.from+q,j)).reduce((p,q)=>p+q,0):AI.weight(g,2,i,j);
+  ctx.strokeStyle=tint(w*m.v,Math.min(0.55,Math.abs(w*m.v)*0.35+0.03));
+  const [x1,y1]=pos[l-1][i],[x2,y2]=pos[l][j];ctx.beginPath();ctx.moveTo(x1,y1);ctx.bezierCurveTo((x1+x2)/2,y1,(x1+x2)/2,y2,x2,y2);ctx.stroke()}));
+ ctx.font='600 13px Nunito,system-ui';
+ col.forEach((L,l)=>L.forEach((n,i)=>{const [x,y]=pos[l][i],r=3+Math.min(1,Math.abs(n.v))*(l===1?5:8);
+  ctx.fillStyle=v('--card');ctx.strokeStyle=v('--far');ctx.lineWidth=1.2;ctx.beginPath();ctx.arc(x,y,l===1?7:11,0,7);ctx.fill();ctx.stroke();
+  ctx.fillStyle=tint(n.v,1);ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill();
+  if(n.label&&(l===0||H>560||i%2===0)){ctx.fillStyle=v('--far');ctx.textAlign=l===0?'right':'left';ctx.fillText(n.label,l===0?x-16:x+16,y+4)}}));
+ ctx.fillStyle=v('--far');ctx.textAlign='center';ctx.fillText('senses',xs[0],top+h+14);ctx.fillText('thinking',xs[1],top+h+14);ctx.fillText('muscles',xs[2],top+h+14);
+}
+function resize(){const d=devicePixelRatio||1;W=stage.clientWidth;H=stage.clientHeight;c.width=W*d;c.height=H*d;ctx.setTransform(d,0,0,d,0,0)}
+const ro=new ResizeObserver(()=>{resize();drawCharts()});ro.observe(stage);resize();
+
+function loop(now){
+ acc=Math.min(acc+(now-(last||now))/1000,0.1);last=now;
+ while(watch&&acc>=Walker.DT){acc-=Walker.DT;
+  if(!watch.done)watch.step();
+  else if(!pause)pause=now+1200;
+  else if(now>pause)startWatch(); // replay again, with the newest snapshot if there is one
+ }
+ evaluate(4);
+ const v=pal(now);ctx.fillStyle=v('--card');ctx.fillRect(0,0,W,H);
+ if(watch){
+  const p=watch.sim.torso.getPosition(),unit=AI.TASKS[watchCk.task].unit,goal=AI.TASKS[watchCk.task].goal,val=Math.max(0,watch.walked());
+  camX+=(p.x-camX)*0.08;camY+=(Walker.groundY(p.x)-camY)*0.05;
+  if(showRef){ctx.fillStyle=v('--far');ctx.font='600 16px Nunito,system-ui';ctx.textAlign='center';
+   ['This is the coach: a hand-built walking controller (no neural network) that really walks in our physics, with no help.','It swings one leg with the knee bent, reaches it forward until the foot lands, then the other,',
+    'keeps the torso upright with the standing hip, and places the swinging foot further ahead the faster it moves, to catch its balance.','The AI earns points for moving its muscles the way the coach would. The coach isn\'t perfect: it still falls on some bumps.'].forEach((t,i)=>ctx.fillText(t,W/2,H*0.2+i*28))}
+  else brain(v,96,H*0.42);
+  Render.scene(ctx,watch.sim,{W,top:H*0.42+110,height:H-(H*0.42+110),ppm:Math.min((H*0.5)/4.4,W/3.2),camX,camY,v,falls:[]});
+  $('gen').textContent=showRef?'Reference walk':`${watchCk.roundsAre==='updates'?'Update':'Generation'} ${watchCk.round.toLocaleString()}`;
+  $('dist').textContent=`${val.toFixed(1)} ${unit}`;$('of').textContent=`of ${goal} ${unit}`;$('prog').style.width=Math.min(100,val/goal*100)+'%';
+  $('watch').textContent=`${showRef?'The coach the AI copies, real physics':'Newest saved best brain'} · balance help ${watchCk.help} · ${watch.done?`${watch.why} at ${val.toFixed(1)} ${unit}`:`${watch.steps} steps`}`;
+ }
+ requestAnimationFrame(loop);
+}
+poll();setInterval(poll,3000);requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

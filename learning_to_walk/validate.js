@@ -22,18 +22,18 @@ const helps = [...new Set([model.help, 0])];
 
 const results = [];
 for (const help of helps) for (const t of tracks) {
-  const a = AI.attempt(genome, help, null, t.terrain);
+  const a = AI.attempt(genome, help, null, t.terrain, model.task || 'walk');
   while (!a.done) a.step();
-  results.push({ help, track: t.name, seed: t.seed ?? null, walked: +a.walked().toFixed(2), steps: a.steps, skated: +a.drag.toFixed(2), result: a.why, seconds: +a.sim.t.toFixed(1) });
+  results.push({ help, track: t.name, seed: t.seed ?? null, walked: +a.walked().toFixed(2), steps: a.steps, skated: +a.drag.toFixed(2), result: a.why, seconds: +a.sim.t.toFixed(1), quality: a.quality() });
 }
 
 console.log(`\n${model.name}: ${model.method}, ${model.trained.rounds} ${model.trained.roundsAre}, ${model.trained.physicsSteps.toLocaleString()} physics steps`);
 const summary = {};
 for (const help of helps) {
   console.log(`\nBalance help ${help}${help === model.help ? ' (what it trained with)' : ''}`);
-  console.log('  track              walked   steps  result');
+  console.log('  track              walked   steps  result        stride  lift  knee  match');
   const rs = results.filter(r => r.help === help);
-  for (const r of rs) console.log(`  ${r.track.padEnd(18)} ${(r.walked.toFixed(1) + ' m').padStart(7)}  ${String(r.steps).padStart(5)}  ${r.result}`);
+  for (const r of rs) console.log(`  ${r.track.padEnd(18)} ${(r.walked.toFixed(1) + ' m').padStart(7)}  ${String(r.steps).padStart(5)}  ${r.result.padEnd(12)} ${(r.quality.stride + ' m').padStart(6)} ${(r.quality.lift + 'cm').padStart(6)} ${(r.quality.kneeBend + '°').padStart(5)}  ${r.quality.match}`);
   const unseen = rs.filter(r => r.seed != null);
   summary[help] = {
     trainingTrack: rs[0].walked,

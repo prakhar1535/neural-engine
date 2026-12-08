@@ -80,7 +80,7 @@
     const A = {
       actor: init(ACTOR, 0.1), critic: init(CRITIC, 1), logStd: new Float64Array(ACTOR[2]).fill(-0.7),
       batch: 2048, epochs: 8, minibatch: 256, gamma: 0.99, lambda: 0.95, clip: 0.2, lrActor: 3e-4, lrCritic: 1e-3,
-      auto: o.assist == null, assist: o.assist ?? 200, updates: 0, total: 0, mastered: 0, keep: { help: -1 }, history: [], buf: [], ep: null, done: [],
+      task: o.task || 'walk', auto: o.assist == null, assist: o.assist ?? 200, updates: 0, total: 0, mastered: 0, keep: { help: -1 }, history: [], buf: [], ep: null, done: [],
     };
     const optActor = adam(A.actor), optCritic = adam(A.critic), optStd = adam(A.logStd);
     A.value = obs => forward(A.critic, CRITIC, obs, true)[2][0];
@@ -98,8 +98,7 @@
         }
         pending = { obs, act, logp, val: A.value(obs) };
         return [acts[0], acts[1], act];
-      });
-      ep.prev = { walked: 0, drag: 0, steps: 0 };
+      }, undefined, A.task);
       ep.take = () => { const p = pending; pending = null; return p; };
       ep.ret = 0;
       return ep;
@@ -131,15 +130,12 @@
         const ep = A.ep;
         ep.step();
         const tr = ep.take(), w = ep.walked();
-        // reward for this moment: progress that real steps explain, a bonus per step, a cost for skating, a big cost for falling
-        let r = 2 * (w - ep.prev.walked) + 0.5 * (ep.steps - ep.prev.steps) - 1.5 * (ep.drag - ep.prev.drag);
-        if (ep.why === 'fell') r -= 2;
-        if (ep.sim.won && w >= Walker.GOAL) r += 5;
-        ep.prev = { walked: w, drag: ep.drag, steps: ep.steps };
+        const r = ep.reward(); // the task decides what earns points (see ai.js)
         ep.ret += r;
         tr.rew = r;
         tr.terminal = ep.why === 'fell' || ep.why === 'finished' || ep.why === 'stalled';
-        tr.next = ep.why === 'out of time' ? A.value(Walker.sense(ep.sim)) : null; // cut short by the clock: estimate the rest
+        // cut short by the clock (or stood the full time): estimate the reward that would have followed
+        tr.next = ep.why === 'out of time' || ep.why === 'stood' ? A.value(Walker.sense(ep.sim)) : null;
         A.buf.push(tr);
         if (ep.done) { A.done.push({ walked: w, steps: ep.steps, why: ep.why, ret: ep.ret, x: ep.sim.torso.getPosition().x }); A.ep = null; }
     }
@@ -207,7 +203,7 @@
         falls: A.done.filter(d => d.why === 'fell').map(d => d.x),
       };
       // Test run: the brain with the noise switched off, so we see what it really can do (not a lucky practice run).
-      const test = AI.attempt(A.actor, A.assist);
+      const test = AI.attempt(A.actor, A.assist, null, undefined, A.task);
       while (!test.done) { for (let k = 0; k < 60 && !test.done; k++) test.step(); yield; }
       h.test = test.walked(); h.testSteps = test.steps; h.testWhy = test.why;
 
@@ -225,7 +221,7 @@
       } else if (h.test >= A.keep.test * 0.6) A.keep.bad = 0;
 
       // Training wheels come off only when the noise-free test walks 20 m three updates in a row (mastery, not luck).
-      A.mastered = h.test >= 20 ? A.mastered + 1 : 0;
+      A.mastered = A.task === 'walk' && h.test >= 20 ? A.mastered + 1 : 0;
       if (A.auto && A.mastered >= 3) { A.assist = AI.wheels(A.assist, h.test); A.mastered = 0; }
 
       A.history.push(h);

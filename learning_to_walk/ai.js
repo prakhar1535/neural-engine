@@ -7,11 +7,20 @@
 //   keep the best few unchanged, and fill the rest with mixed-and-mutated copies of good ones. Repeat.
 (function (root) {
   const Walker = typeof module !== 'undefined' ? require('./walker') : root.Walker;
+  const Gait = typeof module !== 'undefined' ? require('./gait') : root.Gait;
 
   const INPUTS = Walker.SENSES.reduce((n, [, k]) => n + k, 0), HIDDEN = 16, OUTPUTS = Walker.JOINTS.length;
   const LAYERS = [INPUTS, HIDDEN, OUTPUTS];
   const GENES = LAYERS.slice(1).reduce((n, size, i) => n + size * (LAYERS[i] + 1), 0);
-  const MAX_T = 30, STALL_T = 3, SKATE_COST = 1.5, STRIDE_MAX = 0.9;// an attempt ends after 30 s, or if it makes no progress for 3 s
+  const MAX_T = 30, STALL_T = 3, SKATE_COST = 1.5, STRIDE_MAX = 0.9;
+  // Walking-quality rules (added after the AI learned a stiff, feet-together shuffle):
+  //   a step only counts if the foot was lifted (MIN_LIFT) and lands at least MIN_STRIDE ahead of the other foot;
+  //   a stance foot may barely slide (SKATE_SLACK); muscle effort costs energy (ENERGY_COST per joule);
+  //   moving like the reference walk earns IMIT_W points per second of perfect match.
+  const MIN_STRIDE = 0.2, MIN_LIFT = 0.03, SKATE_SLACK = 0.1, ENERGY_COST = 0.0003, IMIT_W = 0.5;
+  // (tuned on data: the shuffle uses LESS energy per metre than a real stride, so energy cost stays tiny; it only stops flailing)
+  // How much each joint counts when comparing with the reference walk: legs most, arms a little.
+  const IMIT_JOINTS = [1, 1, 0.3, 1, 1, 0.3, 0.3, 0.1, 0.3, 0.1];// an attempt ends after 30 s, or if it makes no progress for 3 s
 
   const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
 
@@ -48,35 +57,96 @@
     return genome[k + j * (LAYERS[l - 1] + 1) + i];
   }
 
+  // Tasks: what an attempt is trying to do, how it ends, and how it's scored.
+  //   walk:  get 25 m down the track with real steps (score in metres)
+  //   stand: stay upright on the spot for 15 s with no help (score in seconds)
+  const STAND_T = 15;
+  const TASKS = {
+    walk: { unit: 'm', goal: Walker.GOAL },
+    stand: { unit: 's', goal: STAND_T },
+  };
+
   // One attempt: a fresh body driven by one brain until it falls, finishes, times out or stalls.
   // policy (optional) replaces think(): reinforcement learning passes one that adds exploration noise.
-  function attempt(genome, assist, policy, terrain) {
+  function attempt(genome, assist, policy, terrain, task = 'walk') {
     const sim = Walker.create({ terrain });
     sim.assist = assist;
-    const a = { sim, genome, acts: null, best: 0, bestT: 0, done: false, why: '', drag: 0, steps: 0, lastFoot: '', down: { footL: true, footR: true } };
+    const a = { sim, genome, task, acts: null, best: 0, bestT: 0, done: false, why: '', drag: 0, steps: 0, lastFoot: '', down: { footL: true, footR: true },
+      lift: { footL: 0, footR: 0 }, strides: [], lifts: [], energy: 0, imit: 0, kneeBend: 0, coach: task === 'walk' ? Gait.coach() : null };
     a.step = () => {
       if (a.done) return;
       a.acts = policy ? policy(Walker.sense(sim)) : think(genome, Walker.sense(sim));
+      // imitation: compare the brain's muscle commands with what the coach would command right now, in this same situation
+      if (a.coach) {
+        const want = a.coach(sim), out = a.acts[a.acts.length - 1];
+        let err = 0, wsum = 0;
+        want.forEach((w, i) => { err += IMIT_JOINTS[i] * (Math.max(-1, Math.min(1, out[i])) - w) ** 2; wsum += IMIT_JOINTS[i]; });
+        a.match = Math.exp(-3 * err / wsum); // 1 = exactly what the coach would do, near 0 = nothing like it
+        a.imit += a.match * Walker.DT;
+      }
       Walker.step(sim, a.acts[a.acts.length - 1]);
       for (const f of ['footL', 'footR']) {
         const foot = f === 'footL' ? sim.L.foot : sim.R.foot, other = f === 'footL' ? sim.R.foot : sim.L.foot, on = sim.touch[f] > 0;
+        const fp = foot.getPosition(), clearance = fp.y - 0.03 - Walker.groundY(fp.x, sim.terrain);
         // skating: a foot sliding along the ground while it carries weight. Real stance feet stay planted.
-        if (on) a.drag += Math.max(0, Math.abs(foot.getLinearVelocity().x) - 0.2) * Walker.DT;
-        // a step: a foot lands ahead of the other one, alternating left and right
-        if (on && !a.down[f] && foot.getPosition().x > other.getPosition().x && a.lastFoot !== f) { a.steps++; a.lastFoot = f; }
+        if (on) a.drag += Math.max(0, Math.abs(foot.getLinearVelocity().x) - SKATE_SLACK) * Walker.DT;
+        else a.lift[f] = Math.max(a.lift[f], clearance);
+        // a step: a lifted foot lands a real stride ahead of the other one, alternating left and right
+        if (on && !a.down[f]) {
+          const stride = fp.x - other.getPosition().x;
+          if (a.lastFoot !== f && stride >= MIN_STRIDE && a.lift[f] >= MIN_LIFT) { a.steps++; a.lastFoot = f; a.strides.push(stride); a.lifts.push(a.lift[f]); }
+          a.lift[f] = 0;
+        }
         a.down[f] = on;
       }
+      // effort: sum of |torque x speed| over all joints (joules), and the deepest knee bend
+      for (const j of sim.joints) a.energy += Math.abs(j.getMotorTorque(1 / (Walker.DT / 2)) * j.getJointSpeed()) * Walker.DT;
+      a.kneeBend = Math.max(a.kneeBend, -sim.joints[1].getJointAngle(), -sim.joints[4].getJointAngle());
       const d = Walker.distance(sim);
       if (d > a.best + 0.05) { a.best = d; a.bestT = sim.t; }
-      a.why = sim.won ? 'finished' : sim.fallen ? 'fell' : sim.t >= MAX_T ? 'out of time' : sim.t - a.bestT > STALL_T ? 'stalled' : '';
+      if (task === 'stand') a.why = sim.fallen ? 'fell' : sim.t >= STAND_T ? 'stood' : '';
+      else a.why = sim.won ? 'finished' : sim.fallen ? 'fell' : sim.t >= MAX_T ? 'out of time' : sim.t - a.bestT > STALL_T ? 'stalled' : '';
       a.done = !!a.why;
     };
-    // score: furthest point reached, but only as far as real steps can explain (no hopping or lunging),
-    // minus metres skated, plus a bonus for finishing quickly
-    a.walked = () => Math.min(Math.max(0, a.best), 0.5 + a.steps * STRIDE_MAX);
-    a.fitness = () => a.walked() - SKATE_COST * a.drag + (sim.won && a.walked() >= Walker.GOAL ? (MAX_T - sim.t) * 0.5 : 0);
+    const drift = () => Math.abs(Walker.distance(sim));
+    if (task === 'stand') {
+      // score: seconds stayed up (the "walked" name is kept so charts and logs work for every task)
+      a.walked = () => sim.t;
+      a.fitness = () => sim.t - 0.5 * drift() + (a.why === 'stood' ? 5 : 0);
+      // reward every moment: being up and straight, a little cost for wandering off; a big cost for falling
+      a.reward = () => {
+        const lean = Math.min(1, Math.abs(sim.torso.getAngle()) / 0.8);
+        return 2 * Walker.DT * (1 - lean) - 0.5 * Walker.DT * Math.abs(sim.torso.getLinearVelocity().x) - (a.why === 'fell' ? 2 : 0);
+      };
+    } else {
+      // score: furthest point reached, but only as far as real steps can explain (no hopping or lunging),
+      // minus metres skated, plus a bonus for finishing quickly
+      a.walked = () => Math.min(Math.max(0, a.best), 0.5 + a.steps * STRIDE_MAX);
+      // distance only counts fully when the walk looks like the reference: x0.5 for nothing like it, x1.5 for a perfect copy
+      // (added after the AI lunged 1.2 m per step and ignored a separate imitation bonus)
+      const style = () => 0.5 + (sim.t ? a.imit / sim.t : 0);
+      a.fitness = () => a.walked() * style() - SKATE_COST * a.drag - ENERGY_COST * a.energy + IMIT_W * a.imit
+        + (sim.won && a.walked() >= Walker.GOAL ? (MAX_T - sim.t) * 0.5 : 0);
+      // reward every moment: progress that real steps explain, a bonus per step, moving like the reference walk,
+      // a cost for skating and for effort, a big cost for falling
+      let prev = { walked: 0, drag: 0, steps: 0, energy: 0, imit: 0 };
+      a.reward = () => {
+        const w = a.walked();
+        let r = 2 * (w - prev.walked) * (0.5 + (a.match ?? 0)) + 0.5 * (a.steps - prev.steps) - SKATE_COST * (a.drag - prev.drag)
+          - ENERGY_COST * (a.energy - prev.energy) + IMIT_W * (a.imit - prev.imit);
+        if (a.why === 'fell') r -= 2;
+        if (sim.won && w >= Walker.GOAL) r += 5;
+        prev = { walked: w, drag: a.drag, steps: a.steps, energy: a.energy, imit: a.imit };
+        return r;
+      };
+    }
+    // walk quality, for validation: is it a real human-like stride?
+    const avg = arr => arr.length ? arr.reduce((x, y) => x + y, 0) / arr.length : 0;
+    a.quality = () => ({ stride: +avg(a.strides).toFixed(2), lift: +(avg(a.lifts) * 100).toFixed(1), kneeBend: Math.round(a.kneeBend * 180 / Math.PI),
+      match: +(sim.t ? a.imit / sim.t : 0).toFixed(2), energyPerMetre: +(a.energy / Math.max(0.5, a.best)).toFixed(0) });
     return a;
   }
+
 
   // A population of brains. next() takes their scores and breeds the next generation.
   function population(size = 40, elite = 4, genomes = null) {
@@ -106,8 +176,9 @@
 
   // Training wheels (curriculum learning): start with full balance help and take some away
   // each time the best brain walks most of the track, until it walks with none.
-  const wheels = (assist, walked) => walked >= 20 ? Math.max(0, assist - 20) : assist;
+  // Steps get smaller near the end, where each bit of help matters most: 20 at a time down to 80, then 10, then 5.
+  const wheels = (assist, walked) => walked >= 20 ? Math.max(0, assist - (assist > 80 ? 20 : assist > 40 ? 10 : 5)) : assist;
 
-  const api = { wheels, think, weight, attempt, population, randomGenome, LAYERS, GENES, INPUTS, HIDDEN, OUTPUTS, MAX_T };
+  const api = { TASKS, STAND_T, wheels, think, weight, attempt, population, randomGenome, LAYERS, GENES, INPUTS, HIDDEN, OUTPUTS, MAX_T };
   if (typeof module !== 'undefined') module.exports = api; else root.AI = api;
 })(this);

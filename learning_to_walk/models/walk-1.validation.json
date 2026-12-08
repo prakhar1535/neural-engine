@@ -1,0 +1,81 @@
+{
+  "model": "walk-1",
+  "validated": "2026-12-08T17:57:24.048Z",
+  "summary": {
+    "0": {
+      "trainingTrack": 3.2,
+      "unseenMean": 1.7,
+      "unseenFinished": "0/3"
+    }
+  },
+  "results": [
+    {
+      "help": 0,
+      "track": "training track",
+      "seed": null,
+      "walked": 3.2,
+      "steps": 3,
+      "skated": 3.59,
+      "result": "fell",
+      "seconds": 15.3,
+      "quality": {
+        "stride": 0.34,
+        "lift": 25.3,
+        "kneeBend": 82,
+        "match": 0.24,
+        "energyPerMetre": 815
+      }
+    },
+    {
+      "help": 0,
+      "track": "unseen track 1",
+      "seed": 1001,
+      "walked": 1.4,
+      "steps": 1,
+      "skated": 0.8,
+      "result": "fell",
+      "seconds": 3,
+      "quality": {
+        "stride": 0.64,
+        "lift": 8.7,
+        "kneeBend": 68,
+        "match": 0.23,
+        "energyPerMetre": 817
+      }
+    },
+    {
+      "help": 0,
+      "track": "unseen track 2",
+      "seed": 1002,
+      "walked": 2.3,
+      "steps": 2,
+      "skated": 2.94,
+      "result": "fell",
+      "seconds": 13.1,
+      "quality": {
+        "stride": 0.31,
+        "lift": 18.7,
+        "kneeBend": 73,
+        "match": 0.22,
+        "energyPerMetre": 731
+      }
+    },
+    {
+      "help": 0,
+      "track": "unseen track 3",
+      "seed": 1003,
+      "walked": 1.4,
+      "steps": 1,
+      "skated": 0.4,
+      "result": "fell",
+      "seconds": 2.5,
+      "quality": {
+        "stride": 0.25,
+        "lift": 19.9,
+        "kneeBend": 68,
+        "match": 0.21,
+        "energyPerMetre": 744
+      }
+    }
+  ]
+}

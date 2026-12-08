@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Walk Reel</title>
+<meta name="claude:search" content="A vertical 9:16 reel player that replays an AI stickman's training snapshots generation by generation, from falling to standing to walking, with its neural network drawn as dots above it and captions below, and a button to record the canvas as a video.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a short, calm science reel: "first, the AI falls."
+   IDEA: the training montage from an "AI learns to walk" video, fast-forwarded generation by generation
+   PICTURE: one 1080x1920 canvas: counter, brain dots, the stickman on paper, a caption
+   COLOUR and TYPE: cream paper, ink, olive green for progress, orange-red for negative signals; Nunito
+   LAYOUT: the canvas fills the height; controls sit beside it and are not recorded */
+:root{color-scheme:light dark;--bg:light-dark(#ecebe4,#141410);--ink:light-dark(#222018,#f1ede0);--far:light-dark(#77756c,#9a978c);--card:light-dark(#fffdf7,#201f17)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Nunito,system-ui,sans-serif;display:flex;flex-wrap:wrap;gap:20px;justify-content:center;align-items:flex-start;padding:16px}
+canvas{height:calc(100vh - 32px);max-width:100%;aspect-ratio:9/16;border-radius:14px;box-shadow:0 8px 30px #0003;background:#faf7ef}
+@media(max-width:700px){canvas{height:auto;width:100%}}
+aside{width:300px;display:flex;flex-direction:column;gap:12px}
+.box{background:var(--card);border-radius:14px;padding:14px 16px}
+h1{margin:0 0 4px;font-size:28px;line-height:1.1}
+.sub{margin:0;color:var(--far);font-size:14px;font-weight:600}
+label{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:8px 0;font-weight:600}
+select,button{font:700 16px Nunito,system-ui,sans-serif;min-height:44px;border-radius:12px;border:1.5px solid var(--far);background:var(--bg);color:var(--ink);padding:6px 10px;max-width:170px}
+button{cursor:pointer;max-width:none}button.rec{background:#d2471f;color:#fff;border-color:#d2471f}
+button:focus-visible,select:focus-visible{outline:3px solid #8aa61c;outline-offset:2px}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+#dl a{color:inherit;font-weight:800}
+</style>
+</head>
+<body>
+<canvas id="c" width="1080" height="1920" aria-label="Reel: the AI's training replayed generation by generation"></canvas>
+<aside>
+ <div class="box"><h1>Walk reel</h1><p class="sub" id="status">Looking for training runs…</p></div>
+ <div class="box">
+  <label>Part 1 <select id="p1"></select></label>
+  <label>Part 2 <select id="p2"></select></label>
+  <label>Clips <select id="clips"><option value="hi" selected>Highlights</option><option value="all">Every snapshot</option></select></label>
+  <label>Speed <select id="speed"><option value="1">1×</option><option value="2" selected>2×</option><option value="4">4×</option><option value="8">8×</option></select></label>
+  <div class="btns"><button id="restart">Play from start</button><button id="rec" class="rec">● Record</button></div>
+  <p class="sub" id="dl" style="margin-top:8px"></p>
+ </div>
+ <div class="box"><p class="sub">Run <b>node serve.js</b> in the repo folder and open this page from <b>localhost</b>. It picks up new training snapshots every few seconds, so you can watch and record while training runs.</p></div>
+</aside>
+<script src="https://cdn.jsdelivr.net/npm/planck@1.5.1/dist/planck.min.js"></script>
+<script>window.planck||document.write('<script src="../node_modules/planck/dist/planck.min.js"><\/script>')</script>
+<script src="walker.js"></script><script src="gait.js"></script><script src="ai.js"></script><script src="render.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id),c=$('c'),ctx=c.getContext('2d'),W=1080,H=1920;
+const PAL={'--bg':'#faf7ef','--ink':'#222018','--far':'#9a978c','--sand':'#f3e6cf','--red':'#d2471f','--card':'#faf7ef'},v=n=>PAL[n];
+const GREEN='#8aa61c',MUSCLES=['L hip','L knee','L ankle','R hip','R knee','R ankle','L shoulder','L elbow','R shoulder','R elbow'];
+const runs={}; // name -> checkpoints
+let list=[],playlist=[],idx=0,cur=null,hold=0,camX=Walker.START_X,camY=0,acc=0,last=0,rec=null;
+
+// ---- loading: the server lists runs; each run is a growing file of snapshots
+async function poll(){
+ try{
+  const names=await (await fetch('runs/')).json();
+  if(JSON.stringify(names.map(n=>n.name))!==JSON.stringify(list)){
+   list=names.map(n=>n.name);
+   for(const [id,def] of [['p1',list.find(n=>/stand/.test(n))],['p2',list.find(n=>/walk/.test(n))]]){
+    const s=$(id),keep=s.value;s.innerHTML='<option value="">none</option>'+list.map(n=>`<option></option>`).join('');
+    [...s.options].slice(1).forEach((o,i)=>{o.value=o.textContent=list[i]});
+    s.value=list.includes(keep)?keep:(def||'');
+   }
+  }
+  for(const name of [$('p1').value,$('p2').value].filter(Boolean)){
+   const text=await (await fetch(`runs/${encodeURIComponent(name)}.checkpoints.jsonl`)).text();
+   runs[name]=text.split('\n').flatMap(l=>{try{return l?[JSON.parse(l)]:[]}catch(e){return[]}}); // the last line may still be half-written
+  }
+  build();
+ }catch(e){$('status').textContent='Can\'t read training runs. Start the server with "node serve.js" and open this page from localhost.'}
+}
+
+// ---- the playlist: both parts in order, generation numbers counted across them
+const pow2=r=>r>0&&(r&(r-1))===0;
+function build(){
+ const keepKey=playlist[idx]?.key,out=[];let offset=0;
+ [$('p1').value,$('p2').value].filter(Boolean).forEach((name,part)=>{
+  const cks=runs[name]||[];let lastWhy='',lastBest=-1;
+  cks.forEach((ck,i)=>{
+   const firstOfKind=ck.test.why!==lastWhy&&ck.record;
+   const better=ck.record&&ck.test.walked>lastBest*1.25+0.3;
+   const show=$('clips').value==='all'||ck.round===0||pow2(ck.round)||firstOfKind||better||i===cks.length-1;
+   if(show){out.push({...ck,part,key:name+':'+ck.round,gen:offset+ck.round});lastWhy=ck.test.why;if(ck.record)lastBest=Math.max(lastBest,ck.test.walked)}
+  });
+  offset+=(cks.at(-1)?.round||0)+1;
+ });
+ playlist=out;
+ if(keepKey){const k=playlist.findIndex(p=>p.key===keepKey);if(k>=0)idx=k}
+}
+function start(i){
+ idx=i;const ck=playlist[i];if(!ck)return cur=null;
+ cur={ck,a:AI.attempt(Float32Array.from(ck.genome),ck.help,null,undefined,ck.task),seen:[]};
+ camX=Walker.START_X;hold=0;
+}
+['p1','p2','clips'].forEach(id=>$(id).onchange=()=>{poll();start(0)});
+$('restart').onclick=()=>start(0);
+
+// ---- captions: what this moment of training shows
+function caption(ck,a){
+ const ranBefore=playlist.slice(0,idx).filter(p=>p.part===ck.part);
+ if(ck.task==='stand'){
+  if(idx===0)return 'first, the AI falls.';
+  if(a.why==='stood'||a.walked()>=AI.STAND_T-0.1)return ranBefore.some(p=>p.test.why==='stood')?'it stands on its own.':'it learns to stand on its own.';
+  return a.sim.t>4?'it learns to balance.':'it falls. again.';
+ }
+ if(!ranBefore.length)return ck.help>0?'now, walking. with a little help.':'now, walking.';
+ if(ck.help>0)return ck.test.why==='finished'?`it walks. the help is taken away, bit by bit.`:'it learns to step.';
+ if(ck.test.why==='finished')return 'it walks on its own.';
+ return 'no help now. it falls, and learns.';
+}
+
+// ---- drawing the brain: senses -> thinking -> muscles
+const tint=(x,al)=>x>=0?`rgba(138,166,28,${al})`:`rgba(210,71,31,${al})`;
+function brain(a,top,h){
+ if(!a.acts)return;
+ const acts=a.acts,g=a.genome,xs=[250,540,820],col=[];let k=0;
+ col.push(Walker.SENSES.map(([n,len])=>{const s=acts[0].slice(k,k+len),from=k;k+=len;return{v:s.reduce((x,y)=>x+y,0)/len,label:n,from,len}}));
+ col.push(Array.from(acts[1],x=>({v:x})));col.push(Array.from(acts[2],(x,i)=>({v:x,label:MUSCLES[i]})));
+ const pos=col.map((L,l)=>L.map((n,i)=>[xs[l],top+(i+0.5)*h/L.length]));
+ ctx.lineWidth=2;
+ for(let l=1;l<3;l++)col[l].forEach((n,j)=>col[l-1].forEach((m,i)=>{
+  const w=l===1?Array.from({length:m.len},(_,q)=>AI.weight(g,1,m.from+q,j)).reduce((x,y)=>x+y,0):AI.weight(g,2,i,j);
+  ctx.strokeStyle=tint(w*m.v,Math.min(0.5,Math.abs(w*m.v)*0.3+0.03));
+  const [x1,y1]=pos[l-1][i],[x2,y2]=pos[l][j];ctx.beginPath();ctx.moveTo(x1,y1);ctx.bezierCurveTo((x1+x2)/2,y1,(x1+x2)/2,y2,x2,y2);ctx.stroke()}));
+ ctx.font='600 30px Nunito,system-ui';
+ col.forEach((L,l)=>L.forEach((n,i)=>{const [x,y]=pos[l][i],R=l===1?13:20,r=5+Math.min(1,Math.abs(n.v))*(R-6);
+  ctx.fillStyle='#faf7ef';ctx.strokeStyle='#b5b2a8';ctx.lineWidth=2;ctx.beginPath();ctx.arc(x,y,R,0,7);ctx.fill();ctx.stroke();
+  ctx.fillStyle=tint(n.v,1);ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill();
+  if(n.label){ctx.fillStyle='#8d8b84';ctx.textAlign=l===0?'right':'left';ctx.fillText(n.label,l===0?x-34:x+34,y+10)}}));
+ ctx.fillStyle='#8d8b84';ctx.textAlign='center';ctx.font='600 30px Nunito,system-ui';
+ ctx.fillText('senses',xs[0],top+h+40);ctx.fillText('thinking',xs[1],top+h+40);ctx.fillText('muscles',xs[2],top+h+40);
+}
+
+function draw(){
+ ctx.fillStyle='#faf7ef';ctx.fillRect(0,0,W,H);
+ if(!cur){ctx.fillStyle='#222018';ctx.font='800 64px Nunito,system-ui';ctx.textAlign='center';ctx.fillText(playlist.length?'':'waiting for training…',W/2,H/2);return}
+ const {ck,a}=cur,unit=AI.TASKS[ck.task].unit,goal=AI.TASKS[ck.task].goal,val=Math.max(0,a.walked());
+ // header
+ ctx.textAlign='left';ctx.fillStyle='#222018';ctx.font='800 92px Nunito,system-ui';
+ ctx.fillText(`${ck.roundsAre==='updates'?'Update':'Generation'} ${ck.gen.toLocaleString()}`,60,150);
+ ctx.textAlign='right';ctx.fillStyle=GREEN;ctx.fillText(`${val.toFixed(1)} ${unit}`,W-60,150);
+ ctx.fillStyle='#9a978c';ctx.font='700 32px Nunito,system-ui';ctx.fillText(ck.task==='stand'?`of ${goal} s standing`:`of ${goal} m`,W-60,196);
+ ctx.fillStyle='#efe6d2';ctx.fillRect(60,230,W-120,18);ctx.fillStyle=GREEN;ctx.fillRect(60,230,(W-120)*Math.min(1,val/goal),18);
+ brain(a,300,560);
+ // the body
+ const p=a.sim.torso.getPosition();camX+=(p.x-camX)*0.08;camY+=(Walker.groundY(p.x)-camY)*0.05;
+ Render.scene(ctx,a.sim,{W,top:930,height:780,ppm:225,camX,camY,v,falls:cur.seen});
+ // badges: fast-forward and balance help
+ ctx.font='800 36px Nunito,system-ui';ctx.textAlign='left';ctx.fillStyle='#9a978c';
+ const sp=+$('speed').value;if(sp>1)ctx.fillText(`▶▶ ${sp}×`,60,1010);
+ if(ck.help>0){ctx.textAlign='right';ctx.fillText(`balance help ${Math.round(ck.help/2)}%`,W-60,1010)}
+ // caption
+ ctx.fillStyle='#222018';ctx.textAlign='center';ctx.font='800 64px Nunito,system-ui';ctx.fillText(caption(ck,a),W/2,1800);
+}
+
+function loop(now){
+ acc=Math.min(acc+(now-(last||now))/1000,0.2);last=now;
+ const sp=+$('speed').value;
+ if(!cur&&playlist.length)start(Math.min(idx,playlist.length-1));
+ while(cur&&acc>=Walker.DT){acc-=Walker.DT;
+  if(!cur.a.done){for(let k=0;k<sp&&!cur.a.done;k++)cur.a.step()}
+  else if((hold+=Walker.DT*sp)>1.2){ // pause on how it ended, then the next snapshot
+   if(cur.a.why==='fell')cur.seen.push(cur.a.sim.torso.getPosition().x);
+   if(idx+1<playlist.length)start(idx+1);else{hold=0;start(idx)} // caught up with training: replay the newest until more arrive
+  }
+ }
+ draw();
+ const lastCk=playlist.at(-1);
+ $('status').textContent=playlist.length?`Clip ${idx+1} of ${playlist.length}${lastCk?` · training has reached ${lastCk.roundsAre==='updates'?'update':'generation'} ${lastCk.gen.toLocaleString()}`:''}${rec?' · recording':''}`:'Waiting for training snapshots…';
+ requestAnimationFrame(loop);
+}
+
+// ---- recording the canvas to a video file
+$('rec').onclick=()=>{
+ if(rec){rec.stop();return}
+ const type=['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm'].find(t=>window.MediaRecorder&&MediaRecorder.isTypeSupported(t));
+ if(!type){$('dl').textContent='This browser can\'t record a canvas. Use your screen recorder instead.';return}
+ const chunks=[];rec=new MediaRecorder(c.captureStream(60),{mimeType:type,videoBitsPerSecond:12e6});
+ rec.ondataavailable=e=>e.data.size&&chunks.push(e.data);
+ rec.onstop=()=>{const url=URL.createObjectURL(new Blob(chunks,{type}));const a=document.createElement('a');a.href=url;a.download=`walk-reel.${type.includes('mp4')?'mp4':'webm'}`;a.textContent='Download the recording';$('dl').replaceChildren(a);rec=null;$('rec').textContent='● Record'};
+ rec.start(1000);$('rec').textContent='■ Stop recording';$('dl').textContent='';
+};
+
+poll();setInterval(poll,3000);requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

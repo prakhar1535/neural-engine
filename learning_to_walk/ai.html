@@ -130,7 +130,7 @@ code{background:var(--track);padding:1px 5px;border-radius:5px}
 </section>
 <script src="https://cdn.jsdelivr.net/npm/planck@1.5.1/dist/planck.min.js"></script>
 <script>window.planck||document.write('<script src="../node_modules/planck/dist/planck.min.js"><\/script>') // offline fallback when opened from the project folder</script>
-<script src="walker.js"></script><script src="ai.js"></script><script src="rl.js"></script><script src="render.js"></script>
+<script src="walker.js"></script><script src="gait.js"></script><script src="ai.js"></script><script src="rl.js"></script><script src="render.js"></script>
 <script>
 {
 const $=id=>document.getElementById(id),c=$('c'),ctx=c.getContext('2d'),stage=$('stage'),pal=Render.palette();
@@ -145,7 +145,7 @@ function beginGen(){idx=0;scores=[];dists=[];stepsOf=[];skated=[];why={fell:0,st
 try{const s=JSON.parse(localStorage.getItem(SAVE));if(s){pop=AI.population(40,4,s.genomes.map(g=>Float32Array.from(g)));pop.gen=s.gen;history=s.history;champ=Float32Array.from(s.champ);champGen=s.gen-1;$('assist').value=s.assist;help=s.help;champHelp=s.champHelp}}catch(e){}
 if(!pop)fresh();else{beginGen();watch=AI.attempt(champ,champHelp);history.slice(-30).forEach(logGen)}
 
-function save(){try{localStorage.setItem(SAVE,JSON.stringify({gen:pop.gen,genomes:pop.genomes.map(g=>Array.from(g,x=>+x.toFixed(4))),history,champ:Array.from(champ),assist:$('assist').value,help,champHelp}))}catch(e){}}
+function save(){try{localStorage.setItem(SAVE,JSON.stringify({gen:pop.gen,genomes:pop.genomes.map(g=>Array.from(g)),history,champ:Array.from(champ),assist:$('assist').value,help,champHelp}))}catch(e){}}
 function logGen(h){const li=document.createElement('li');li.textContent=`Gen ${h.gen}: best ${h.best.toFixed(1)} m in ${h.steps} steps, avg ${h.mean.toFixed(1)} m · help ${h.assist} · ${h.fell} fell, ${h.finished} finished`;$('log').prepend(li)}
 
 function endGen(){
@@ -239,7 +239,7 @@ $('unload').onclick=()=>{loaded=null;$('loadedBar').hidden=true;restartWatch()};
 $('exportModel').onclick=async()=>{
  const rl=mode==='rl',HS=hist(),last=HS[HS.length-1];
  const m={format:'learning-to-walk/brain-v1',name:`${rl?'ppo':'evo'}-browser-${new Date().toISOString().slice(0,10)}`,method:rl?'ppo':'evo',layers:AI.LAYERS,
-  genome:Array.from(rl?rlSnap.genome:champ,x=>+x.toFixed(6)),help:rl?rlSnap.help:champHelp,
+  genome:Array.from(rl?rlSnap.genome:champ),help:rl?rlSnap.help:champHelp,
   test:last?{walked:+(rl?last.test??0:last.best).toFixed(3),steps:rl?last.testSteps:last.steps,why:rl?last.testWhy:''}:null,
   trained:{physicsSteps:null,seconds:null,rounds:HS.length,roundsAre:rl?'learning updates':'generations'},created:new Date().toISOString()};
  try{await navigator.clipboard.writeText(JSON.stringify(m));$('exportModel').textContent='Copied! Paste into a .json file'}catch(e){$('exportModel').textContent='Copy blocked'}

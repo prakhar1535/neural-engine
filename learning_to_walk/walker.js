@@ -129,6 +129,6 @@
     ];
   }
 
-  const api = { create, step, sense, distance, fromMouse, groundY, randomTerrain, TERRAIN, JOINTS, SENSES, GOAL, START_X, DT };
+  const api = { create, step, sense, distance, fromMouse, norm, groundY, randomTerrain, TERRAIN, JOINTS, SENSES, GOAL, START_X, DT };
   if (typeof module !== 'undefined') module.exports = api; else root.Walker = api;
 })(this);

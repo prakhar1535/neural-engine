@@ -1,0 +1,238 @@
+{
+  "model": "ppo-auto-1",
+  "validated": "2026-12-08T17:20:07.247Z",
+  "summary": {
+    "0": {
+      "trainingTrack": 0,
+      "unseenMean": 0,
+      "unseenFinished": "0/10"
+    },
+    "40": {
+      "trainingTrack": 2.5,
+      "unseenMean": 2.05,
+      "unseenFinished": "0/10"
+    }
+  },
+  "results": [
+    {
+      "help": 40,
+      "track": "training track",
+      "seed": null,
+      "walked": 2.5,
+      "steps": 10,
+      "skated": 0.44,
+      "result": "fell",
+      "seconds": 4.1
+    },
+    {
+      "help": 40,
+      "track": "unseen track 1",
+      "seed": 1001,
+      "walked": 1.74,
+      "steps": 8,
+      "skated": 0.41,
+      "result": "fell",
+      "seconds": 3.8
+    },
+    {
+      "help": 40,
+      "track": "unseen track 2",
+      "seed": 1002,
+      "walked": 2.43,
+      "steps": 10,
+      "skated": 0.44,
+      "result": "fell",
+      "seconds": 4
+    },
+    {
+      "help": 40,
+      "track": "unseen track 3",
+      "seed": 1003,
+      "walked": 2.37,
+      "steps": 10,
+      "skated": 0.47,
+      "result": "fell",
+      "seconds": 4
+    },
+    {
+      "help": 40,
+      "track": "unseen track 4",
+      "seed": 1004,
+      "walked": 1.74,
+      "steps": 8,
+      "skated": 0.4,
+      "result": "fell",
+      "seconds": 3.8
+    },
+    {
+      "help": 40,
+      "track": "unseen track 5",
+      "seed": 1005,
+      "walked": 2.43,
+      "steps": 10,
+      "skated": 0.44,
+      "result": "fell",
+      "seconds": 4
+    },
+    {
+      "help": 40,
+      "track": "unseen track 6",
+      "seed": 1006,
+      "walked": 2.44,
+      "steps": 10,
+      "skated": 0.44,
+      "result": "fell",
+      "seconds": 4
+    },
+    {
+      "help": 40,
+      "track": "unseen track 7",
+      "seed": 1007,
+      "walked": 2.43,
+      "steps": 10,
+      "skated": 0.44,
+      "result": "fell",
+      "seconds": 4
+    },
+    {
+      "help": 40,
+      "track": "unseen track 8",
+      "seed": 1008,
+      "walked": 0,
+      "steps": 8,
+      "skated": 0.3,
+      "result": "stalled",
+      "seconds": 3
+    },
+    {
+      "help": 40,
+      "track": "unseen track 9",
+      "seed": 1009,
+      "walked": 2.44,
+      "steps": 10,
+      "skated": 0.44,
+      "result": "fell",
+      "seconds": 4
+    },
+    {
+      "help": 40,
+      "track": "unseen track 10",
+      "seed": 1010,
+      "walked": 2.5,
+      "steps": 10,
+      "skated": 0.46,
+      "result": "fell",
+      "seconds": 4.1
+    },
+    {
+      "help": 0,
+      "track": "training track",
+      "seed": null,
+      "walked": 0,
+      "steps": 5,
+      "skated": 0.15,
+      "result": "fell",
+      "seconds": 1.9
+    },
+    {
+      "help": 0,
+      "track": "unseen track 1",
+      "seed": 1001,
+      "walked": 0,
+      "steps": 5,
+      "skated": 0.15,
+      "result": "fell",
+      "seconds": 1.9
+    },
+    {
+      "help": 0,
+      "track": "unseen track 2",
+      "seed": 1002,
+      "walked": 0,
+      "steps": 5,
+      "skated": 0.15,
+      "result": "fell",
+      "seconds": 1.9
+    },
+    {
+      "help": 0,
+      "track": "unseen track 3",
+      "seed": 1003,
+      "walked": 0,
+      "steps": 5,
+      "skated": 0.15,
+      "result": "fell",
+      "seconds": 1.9
+    },
+    {
+      "help": 0,
+      "track": "unseen track 4",
+      "seed": 1004,
+      "walked": 0,
+      "steps": 5,
+      "skated": 0.15,
+      "result": "fell",
+      "seconds": 1.9
+    },
+    {
+      "help": 0,
+      "track": "unseen track 5",
+      "seed": 1005,
+      "walked": 0,
+      "steps": 5,
+      "skated": 0.15,
+      "result": "fell",
+      "seconds": 1.9
+    },
+    {
+      "help": 0,
+      "track": "unseen track 6",
+      "seed": 1006,
+      "walked": 0,
+      "steps": 5,
+      "skated": 0.15,
+      "result": "fell",
+      "seconds": 1.9
+    },
+    {
+      "help": 0,
+      "track": "unseen track 7",
+      "seed": 1007,
+      "walked": 0,
+      "steps": 5,
+      "skated": 0.15,
+      "result": "fell",
+      "seconds": 1.9
+    },
+    {
+      "help": 0,
+      "track": "unseen track 8",
+      "seed": 1008,
+      "walked": 0,
+      "steps": 5,
+      "skated": 0.14,
+      "result": "fell",
+      "seconds": 1.7
+    },
+    {
+      "help": 0,
+      "track": "unseen track 9",
+      "seed": 1009,
+      "walked": 0,
+      "steps": 5,
+      "skated": 0.15,
+      "result": "fell",
+      "seconds": 1.9
+    },
+    {
+      "help": 0,
+      "track": "unseen track 10",
+      "seed": 1010,
+      "walked": 0,
+      "steps": 5,
+      "skated": 0.15,
+      "result": "fell",
+      "seconds": 1.9
+    }
+  ]
+}
