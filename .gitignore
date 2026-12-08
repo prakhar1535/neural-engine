@@ -1,0 +1,15 @@
+# dependencies (reinstall with: npm install)
+node_modules/
+
+# logs
+npm-debug.log*
+*.log
+
+# OS and editor files
+.DS_Store
+.vscode/
+.idea/
+
+# local secrets, if any example ever needs them
+.env
+.env.*

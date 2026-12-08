@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Learn to Walk</title>
+<meta name="claude:search" content="A physics ragdoll stickman walking game. Circle the mouse to swing his legs and bend his knees and get him 25 metres down a track of notches, hills and dips without falling. Every attempt is counted and where he fell is marked on the ground. Drawn as a clean ink stick figure on cream paper, like QWOP or an AI learns to walk video.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm lab notebook with a sense of humour: he will fall, a lot
+   IDEA: the training-run screen from an "AI learns to walk" video, played by a human first
+   PICTURE: the ragdoll on a paper track with metre ticks and red marks where he fell
+   COLOUR and TYPE: cream paper, ink figure with grey far limbs, sand ground, olive-green distance, red falls; Nunito
+   LAYOUT: one canvas; attempt count top left, distance top right, mouse pad bottom right */
+:root{color-scheme:light dark;--bg:light-dark(#faf7ef,#17160f);--ink:light-dark(#222018,#f1ede0);--far:light-dark(#8d8b84,#77756c);
+ --sand:light-dark(#f3e6cf,#3a3326);--green:light-dark(#8aa61c,#b5d33a);--red:#d2471f;--track:light-dark(#efe2c8,#2c2a20)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Nunito,system-ui,sans-serif;overflow:hidden}
+.fig{position:fixed;inset:0}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+.hud{position:absolute;top:0;left:0;right:0;padding:14px clamp(14px,3vw,28px) 0;pointer-events:none}
+.row{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+h1{margin:0;font-size:clamp(26px,4.5vw,40px);line-height:1.05;font-weight:800}
+.dist{text-align:right;font-weight:800;color:var(--green);font-size:clamp(26px,4.5vw,40px);line-height:1.05;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dist small{display:block;font-size:13px;color:var(--far);font-weight:600}
+.bar{height:10px;margin-top:8px;background:var(--track);border-radius:99px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--green);border-radius:99px}
+.sub{margin:6px 0 0;font-size:14px;color:var(--far);font-weight:600}
+.over{position:absolute;inset:0;display:grid;place-items:center;padding:16px;background:color-mix(in srgb,var(--bg) 70%,transparent)}
+.over[hidden]{display:none}
+.card{max-width:440px;text-align:center}
+.card h2{margin:0 0 8px;font-size:clamp(30px,5vw,44px);line-height:1.05}
+.card p{margin:0 0 18px;font-size:17px}
+button{font:800 18px Nunito,system-ui,sans-serif;min-height:44px;padding:8px 30px;border:0;border-radius:99px;background:var(--ink);color:var(--bg);cursor:pointer}
+button:focus-visible{outline:3px solid var(--green);outline-offset:3px}
+</style>
+</head>
+<body>
+<div class="fig" id="fig">
+ <canvas id="c" aria-label="Walking game: circle the mouse clockwise to make the stickman walk"></canvas>
+ <div class="hud">
+  <div class="row"><div><h1 id="att">Attempt 1</h1><p class="sub" id="best">Best: none yet</p></div><div class="dist"><span id="dist">0.0 m</span><small>of 25 m</small></div></div>
+  <div class="bar"><i id="prog"></i></div>
+ </div>
+ <div class="over" id="intro"><div class="card"><h2>Teach him to walk</h2>
+  <p>Mouse left and right swings his legs. Mouse up and down bends one knee or the other.<br><b>Move the mouse in smooth clockwise circles</b> to walk. Get him 25&nbsp;m without falling.</p>
+  <button id="go">Start</button></div></div>
+ <div class="over" id="end" hidden><div class="card"><h2 id="endT"></h2><p id="endP"></p><button id="again">Try again</button></div></div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/planck@1.5.1/dist/planck.min.js"></script>
+<script src="walker.js"></script>
+<script>
+{
+const c=document.getElementById('c'),ctx=c.getContext('2d'),fig=document.getElementById('fig'),$=id=>document.getElementById(id);
+const probe=document.body.appendChild(document.createElement('i'));probe.hidden=true;
+let W=0,H=0,ppm=100,mx=0,my=0,sim=Walker.create(),state='intro',attempt=1,best=0,falls=[],camX=0,camY=0,acc=0,last=0,pal={},palAt=-1e9,endAt=0;
+try{best=+localStorage.getItem('walk-best')||0}catch(e){}
+const showBest=()=>$('best').textContent=best?`Best: ${best.toFixed(1)} m`:'Best: none yet';showBest();
+
+function resize(){const d=devicePixelRatio||1;W=fig.clientWidth;H=fig.clientHeight;c.width=W*d;c.height=H*d;ctx.setTransform(d,0,0,d,0,0);ppm=Math.min(H/4.4,W/3.2)}
+const ro=new ResizeObserver(resize);ro.observe(fig);resize();
+
+c.addEventListener('pointermove',e=>{const r=c.getBoundingClientRect();
+ mx=Math.max(-1,Math.min(1,(e.clientX-r.left-r.width/2)/(r.width*0.3)));my=Math.max(-1,Math.min(1,(e.clientY-r.top-r.height/2)/(r.height*0.3)))});
+function start(){sim=Walker.create();state='play';$('intro').hidden=true;$('end').hidden=true;$('att').textContent='Attempt '+attempt;camX=0}
+$('go').onclick=start;$('again').onclick=()=>{attempt++;start()};
+addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&state==='over'){e.preventDefault();$('again').click()}});
+
+function finish(){
+ const d=Walker.distance(sim);state='over';endAt=performance.now();
+ if(d>best){best=d;try{localStorage.setItem('walk-best',d)}catch(e){}showBest()}
+ if(sim.won){$('endT').textContent='He walked it!';$('endP').textContent=`25 m in ${sim.t.toFixed(1)} s, on attempt ${attempt}.`}
+ else{falls.push(sim.torso.getPosition().x);$('endT').textContent=`Fell at ${Math.max(0,d).toFixed(1)} m`;
+  $('endP').textContent=['First, he falls. Keep your circles smooth and steady.','Try slower, wider circles.','Lean into it: keep the circle going, don\'t stop.'][Math.min(2,attempt-1)]}
+ $('end').hidden=false;$('again').focus();
+}
+
+// world metres -> screen pixels, camera keeps him left of centre
+const sx=x=>(x-camX)*ppm+W*0.38,sy=y=>H*0.74-(y-camY)*ppm;
+function seg(b,x1,y1,x2,y2,w,col){const p=b.getWorldPoint(planck.Vec2(x1,y1)),q=b.getWorldPoint(planck.Vec2(x2,y2));
+ ctx.strokeStyle=col;ctx.lineWidth=w*ppm;ctx.beginPath();ctx.moveTo(sx(p.x),sy(p.y));ctx.lineTo(sx(q.x),sy(q.y));ctx.stroke()}
+function legs(L,col){seg(L.thigh,0,0.2,0,-0.225,0.085,col);seg(L.shin,0,0.225,0,-0.2,0.08,col);seg(L.foot,-0.06,0,0.18,0,0.07,col)}
+function arms(A,col){seg(A.upper,0,0.16,0,-0.16,0.07,col);seg(A.fore,0,0.15,0,-0.15,0.065,col);
+ const h=A.fore.getWorldPoint(planck.Vec2(0,-0.16));ctx.fillStyle=col;ctx.beginPath();ctx.arc(sx(h.x),sy(h.y),0.045*ppm,0,7);ctx.fill()}
+
+function draw(now){
+ if(now-palAt>500){palAt=now;pal={}} // re-resolve theme colours twice a second
+ const v=n=>pal[n]??=(probe.style.color=`var(${n})`,getComputedStyle(probe).color);
+ const tp=sim.torso.getPosition();
+ camX+=(tp.x-camX)*0.08;camY+=(Walker.groundY(tp.x)-camY)*0.05;
+ ctx.fillStyle=v('--bg');ctx.fillRect(0,0,W,H);
+ // ground: sand below the terrain line, metre ticks, labels every 5 m
+ const x0=camX-W*0.38/ppm-0.5,x1=camX+W*0.62/ppm+0.5;
+ ctx.beginPath();ctx.moveTo(sx(x0),H);for(let x=x0;x<=x1;x+=0.05)ctx.lineTo(sx(x),sy(Walker.groundY(x)));ctx.lineTo(sx(x1),H);
+ ctx.fillStyle=v('--sand');ctx.fill();
+ ctx.beginPath();for(let x=x0;x<=x1;x+=0.05)ctx.lineTo(sx(x),sy(Walker.groundY(x)));ctx.strokeStyle=v('--ink');ctx.lineWidth=3;ctx.stroke();
+ ctx.fillStyle=v('--far');ctx.font='600 13px Nunito,system-ui';ctx.textAlign='center';
+ for(let m=Math.ceil(x0-Walker.START_X);m<=x1-Walker.START_X;m++){const gx=m+Walker.START_X,gy=sy(Walker.groundY(gx));
+  ctx.fillRect(sx(gx)-1,gy+12,2,12);if(m%5===0&&m>=0)ctx.fillText(m+' m',sx(gx),gy+42)}
+ for(const f of falls){const gy=sy(Walker.groundY(f));ctx.fillStyle=v('--red');ctx.fillRect(sx(f)-2,gy-14,4,14)}
+ // finish line
+ const fx=Walker.GOAL+Walker.START_X,fy=sy(Walker.groundY(fx));
+ for(let i=0;i<10;i++){ctx.fillStyle=i%2?v('--ink'):v('--bg');ctx.fillRect(sx(fx)-5,fy-i*12-12,10,12)}
+ ctx.strokeStyle=v('--ink');ctx.lineWidth=1.5;ctx.strokeRect(sx(fx)-5,fy-120,10,120);
+ // stickman: far limbs grey, near limbs ink
+ ctx.lineCap='round';const ink=v('--ink'),far=v('--far');
+ arms(sim.AR,far);legs(sim.R,far);
+ seg(sim.torso,0,0.3,0,-0.3,0.1,ink);
+ const hd=sim.torso.getWorldPoint(planck.Vec2(0,0.44)),eye=sim.torso.getWorldPoint(planck.Vec2(0.06,0.46));
+ ctx.fillStyle=v('--bg');ctx.strokeStyle=ink;ctx.lineWidth=0.05*ppm;ctx.beginPath();ctx.arc(sx(hd.x),sy(hd.y),0.13*ppm,0,7);ctx.fill();ctx.stroke();
+ ctx.fillStyle=ink;ctx.beginPath();ctx.arc(sx(eye.x),sy(eye.y),0.022*ppm,0,7);ctx.fill();
+ legs(sim.L,ink);arms(sim.AL,ink);
+ // mouse pad: where the pointer is in the control circle, with the clockwise hint
+ const pr=Math.min(56,W*0.1),px=W-pr-24,py=H-pr-24;
+ ctx.strokeStyle=far;ctx.lineWidth=2;ctx.beginPath();ctx.arc(px,py,pr,0,7);ctx.stroke();
+ ctx.beginPath();ctx.arc(px,py,pr*0.6,-1.2,0.9);ctx.stroke();const ax=px+Math.cos(0.9)*pr*0.6,ay=py+Math.sin(0.9)*pr*0.6;
+ ctx.beginPath();ctx.moveTo(ax-8,ay-2);ctx.lineTo(ax,ay);ctx.lineTo(ax+1,ay-9);ctx.stroke();
+ ctx.fillStyle=v('--green');ctx.beginPath();ctx.arc(px+mx*pr,py+my*pr,8,0,7);ctx.fill();
+ const d=Math.max(0,Walker.distance(sim));$('dist').textContent=d.toFixed(1)+' m';$('prog').style.width=Math.min(100,d/Walker.GOAL*100)+'%';
+}
+
+function loop(now){
+ acc=Math.min(acc+(now-(last||now))/1000,0.1);last=now; // fixed 60 Hz physics, same as training will use
+ while(acc>=Walker.DT){acc-=Walker.DT;if(state==='play'){Walker.step(sim,Walker.fromMouse(mx,my));if(sim.fallen||sim.won)finish()}else if(state==='over'&&!sim.won)sim.world.step(Walker.DT)}
+ draw(now);requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Learns to Walk</title>
+<meta name="claude:search" content="A neural network teaches a ragdoll stickman to walk, live in the browser, by evolution or by reinforcement learning (PPO with an actor and a critic). Watch the best brain of each generation try the 25 metre track while dots show what its neurons are thinking, with a chart of progress per generation and a plain-language explanation of how it works.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: lab notebook, calm, explains itself
+   IDEA: the training screen from an "AI learns to walk" video
+   PICTURE: brain dots above, ragdoll on the track below, one canvas
+   COLOUR and TYPE: cream paper, ink, olive green positive, orange-red negative; Nunito
+   LAYOUT: stage + side panel, then the explainer below */
+:root{color-scheme:light dark;--bg:light-dark(#faf7ef,#17160f);--ink:light-dark(#222018,#f1ede0);--far:light-dark(#8d8b84,#77756c);
+ --sand:light-dark(#f3e6cf,#3a3326);--green:light-dark(#8aa61c,#b5d33a);--red:#d2471f;--track:light-dark(#efe2c8,#2c2a20);--card:light-dark(#fffdf7,#201f17)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Nunito,system-ui,sans-serif;overflow-x:clip}
+.top{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;padding:16px max(3vw,14px)}
+@media(max-width:900px){.top{grid-template-columns:minmax(0,1fr)}}
+.stage{position:relative;height:min(86vh,760px);min-height:480px;border-radius:16px;background:var(--card);overflow:hidden}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%}
+.hud{position:absolute;top:12px;left:16px;right:16px;pointer-events:none}
+.row{display:flex;justify-content:space-between;gap:12px}
+h1{margin:0;font-size:clamp(26px,4vw,38px);line-height:1.05;font-weight:800}
+.dist{font-weight:800;color:var(--green);font-size:clamp(26px,4vw,38px);line-height:1.05;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.dist small{display:block;font-size:13px;color:var(--far)}
+.bar{height:10px;margin-top:8px;background:var(--track);border-radius:99px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--green)}
+.sub{margin:6px 0 0;font-size:14px;color:var(--far);font-weight:600}
+aside{display:flex;flex-direction:column;gap:12px}
+.box{background:var(--card);border-radius:16px;padding:14px 16px}
+.box h3{margin:0 0 8px;font-size:17px}
+label{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:6px 0;font-weight:600}
+select,button{font:700 16px Nunito,system-ui,sans-serif;min-height:44px;border-radius:12px;border:1.5px solid var(--far);background:var(--bg);color:var(--ink);padding:6px 12px}
+button{cursor:pointer}.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+button:focus-visible,select:focus-visible{outline:3px solid var(--green);outline-offset:2px}
+.fig{position:relative;height:170px}.fig canvas{position:absolute;inset:0;width:100%;height:100%}
+#log{margin:0;padding:0;list-style:none;font-size:14px;max-height:190px;overflow:auto;font-variant-numeric:tabular-nums}
+#log li{padding:3px 0;border-bottom:1px solid var(--track)}
+.learn{max-width:760px;margin:0 auto;padding:20px max(4vw,16px) 60px}
+.learn h2{font-size:32px;line-height:1.1;margin:24px 0 8px}.learn h3{font-size:21px;margin:22px 0 4px}
+code{background:var(--track);padding:1px 5px;border-radius:5px}
+</style>
+</head>
+<body>
+<div class="top">
+ <div class="stage" id="stage"><canvas id="c" aria-label="Live view: the brain's neurons as dots, and the stickman it controls"></canvas>
+  <div class="hud"><div class="row"><div><h1 id="gen">Generation 0</h1><p class="sub" id="watch">Random brain, never trained</p></div>
+   <div class="dist"><span id="dist">0.0 m</span><small>of 25 m</small></div></div><div class="bar"><i id="prog"></i></div></div>
+ </div>
+ <aside>
+  <div class="box"><h3>Training</h3>
+   <p class="sub" id="status" style="margin:0 0 6px">Starting…</p>
+   <label>Learning method <select id="mode"><option value="evo">Evolution (generations)</option><option value="rl">Reinforcement (PPO)</option></select></label>
+   <label>Speed <select id="speed"><option value="0">Paused (watch only)</option><option value="3">Slow</option><option value="6" selected>Normal</option><option value="10">Fast</option></select></label>
+   <label>Balance help <select id="assist"><option value="auto" selected>Auto (training wheels)</option><option value="0">None (real physics)</option><option value="100">Half</option><option value="200">Full</option></select></label>
+   <div class="btns"><button id="copy">Copy data (CSV)</button><button id="reset">Start over</button></div></div>
+  <div class="box"><h3 id="chartT">Progress per generation</h3><div class="fig"><canvas id="chart"></canvas></div>
+   <p class="sub" id="chartP"></p></div>
+  <div class="box"><h3>Log</h3><ul id="log"></ul></div>
+ </aside>
+</div>
+<section class="learn">
+ <h2>What you're watching, and how it works</h2>
+ <p>Nobody programmed this stickman to walk. A small neural network moves his muscles, and evolution slowly finds networks that walk better.</p>
+ <h3>1. The body</h3>
+ <p>He's a ragdoll in a physics engine (planck.js, a port of Box2D): a torso and head, plus 10 limb pieces joined at 10 joints: hips, knees, ankles, shoulders and elbows. Each joint has a motor, which is his "muscle". The brain gives every muscle a number from −1 to 1, and the motor pulls the joint toward that point in its range. That's the only way the brain can affect the world. The code is in <code>walker.js</code>.</p>
+ <h3>2. The brain</h3>
+ <p>Every 1/60 of a second the body reports 23 senses, the left column of dots:</p>
+ <ul><li><b>goal</b>: how far along the track he is</li>
+ <li><b>body</b>: how much he leans, and how high his hips are</li>
+ <li><b>joints</b>: the angle of all 10 joints</li>
+ <li><b>speeds</b>: moving forward, falling, tipping</li>
+ <li><b>feet</b>: whether each foot is on the ground</li>
+ <li><b>sight</b>: whether the ground ahead goes up or down</li>
+ <li><b>rhythm</b>: a built-in metronome, like a heartbeat, that helps with stepping</li></ul>
+ <p>Each of the 16 middle "thinking" neurons multiplies every sense by a <i>weight</i>, adds them up with a <i>bias</i>, and squashes the result into −1..1 with <code>tanh</code>. The 10 muscle neurons do the same with the thinking neurons. That's the whole brain: 554 numbers in total. On the picture, green means positive and orange means negative, and a bigger dot means a stronger signal. The lines are weights; a brighter line carries a stronger signal. The code is in <code>ai.js</code>.</p>
+ <h3>3. How it learns: evolution</h3>
+ <p>We can't tell the brain the "right" muscle move at each moment, because we don't know it either. We only know how far it walked in the end. So instead of backpropagation, we use <b>neuroevolution</b>:</p>
+ <ol><li>Make 40 brains with random numbers (generation 0).</li>
+ <li>Let each one control a fresh body. An attempt ends when he falls, finishes, runs out of time (30 s) or stops making progress for 3 s. Score = the distance he really walked (see "Fair rules" below), plus a bonus for finishing quickly.</li>
+ <li>The 4 best brains go to the next generation unchanged (they're called "elites").</li>
+ <li>The other 36 are children: pick two good parents, take each number from one parent or the other (<i>crossover</i>), then nudge about 10% of the numbers randomly (<i>mutation</i>).</li>
+ <li>Repeat. Good walking habits spread through the population, and bad ones die out.</li></ol>
+ <p>This is a simple kind of reinforcement learning: learning from a reward rather than from examples. Training runs right here in your browser, between animation frames. The walker you see is a live replay of the best brain from the last finished generation. When he falls, the newest champion starts again automatically.</p>
+ <h3>4. Fair rules: when the AI cheated</h3>
+ <p>Our first version scored "distance" and nothing else. Evolution found the cheapest way to get distance: hunch forward, keep both legs stiff and lurch, dragging the feet. That isn't walking, but the score couldn't tell the difference. This is called <b>reward hacking</b>: an AI optimises exactly what you measure, not what you meant. The fix is to measure better:</p>
+ <ul><li><b>Posture.</b> If his head drops below 1.25 m (standing height is 1.7 m) or his torso leans more than 45°, it counts as a fall.</li>
+ <li><b>No skating.</b> A foot that slides along the ground while it carries weight costs points. Real stance feet stay planted, so the swing leg has to fold its knee to clear the ground.</li>
+ <li><b>Steps explain distance.</b> A step is a foot landing ahead of the other, alternating left and right. Each step earns at most 0.9 m of credit, so hopping or one giant lunge can't score.</li></ul>
+ <p>With these rules, learning from nothing is much harder: real walking is a hard balance problem. So training uses <b>training wheels</b> (curriculum learning). It starts with full balance help, and each time the best brain walks 20 m, 10% of the help is removed. Watch "help" count down in the log: when it reaches 0, he walks on pure physics.</p>
+ <h3>5. A second way to learn: reinforcement learning (PPO)</h3>
+ <p>Evolution never learns from a mistake directly. A brain that falls just scores low, and its children inherit its habits blindly. Switch <b>Learning method</b> to <b>Reinforcement (PPO)</b> to see the other approach. It keeps <i>one</i> brain, the same shape (23 → 16 → 10), and improves it after every batch of attempts. The code is in <code>rl.js</code>, written from scratch with no ML library.</p>
+ <ol><li><b>Rewards every moment.</b> Every 1/60 s he earns points for real progress (+2 per metre that steps explain) and +0.5 per step. Skating costs −1.5 per metre, and falling costs −2.</li>
+ <li><b>Exploring.</b> While practising, a little random noise is added to every muscle command, so each attempt tries slight variations. The "noise" value in the log shrinks as he gets more confident. The walker you watch is the policy <i>without</i> noise.</li>
+ <li><b>The critic.</b> A second network learns to predict "how much reward is still coming from this moment". Watch <i>critic expects</i> in the header: it drops just before a fall that it has learned to see coming.</li>
+ <li><b>Learning from mistakes.</b> After 2,048 moments (about 10 attempts), each action is compared with what the critic expected. This difference is called the <i>advantage</i>. A move that led to a fall the critic didn't expect has a negative advantage. <b>Backpropagation</b> then adjusts all the weights so that move becomes less likely, and moves that went better than expected become more likely. This is the "learns from its mistakes" part, and it happens to the same brain, attempt after attempt.</li>
+ <li><b>Proximal = careful.</b> PPO caps how far one batch can change any action's likelihood (the "clip"), so a single unlucky batch can't wreck what he already knows.</li></ol>
+ <p><b>How they compare here:</b> in our Node tests, evolution got the balance help down to 80 in 250 generations (10,000 attempts). PPO got it down to 40 in about 400,000 physics steps (about 2,000 attempts). PPO uses its experience far more efficiently, because it learns from every moment instead of one score per life. The price is more maths, and more ways to go wrong, which is why <code>test-rl.js</code> checks the backpropagation against numerical gradients.</p>
+ <h3>Why the RL chart jumps around, and what we did about it</h3>
+ <p>You noticed that once evolution finishes, it keeps finishing, while PPO finished once and then kept falling. There were several reasons:</p>
+ <ul><li><b>Lucky practice runs.</b> Practice attempts include random noise, so one finish could just be luck. Now every update ends with a <b>test run with the noise off</b>, and that's the green line: what the brain can really do.</li>
+ <li><b>No saved winner.</b> Evolution copies its best brains unchanged into the next generation (elites). PPO had only one brain, and every update changed it. Now PPO <b>keeps the best brain so far</b>. If the test stays well below that best for 5 updates in a row, it goes back to the saved brain (a red dot on the chart).</li>
+ <li><b>Noise too strong for balance.</b> We saw the brain reach 23.9 m and then get dragged down again and again. Its noisy practice runs were falling at 5–7 m, so it was mostly learning from falls caused by its own exploration. Now, each time it has to go back to its saved best, it halves its learning rate and explores more gently. It learns to be more careful.</li>
+ <li><b>Training wheels removed on luck.</b> One lucky 20 m attempt used to take away balance help before the brain was ready, and everything crashed. Now help is removed only when the noise-free test walks 20 m <b>three updates in a row</b>.</li></ul>
+ <p>Result in our test (<code>node test-rl.js 400000 200</code>): after its first finish, the noise-free brain finished 117 of the next 136 tests. With Auto help it will still dip each time a training wheel comes off, because the task really did get harder. That's the curriculum doing its job.</p>
+ <h3>6. Reading the screen</h3>
+ <p>The red marks on the ground show where the last generation's brains fell, so you can see the hard spots: the notch at 3 m, the hill at 7–11 m and the dip at 17–21 m. The chart shows the best and average distance per generation. The best line jumps up when a mutation discovers something, and the average line rising means the whole population has picked up the habit. Use <b>Copy data</b> to paste every generation's numbers into a spreadsheet.</p>
+ <h3>7. What we built, step by step</h3>
+ <ol><li>First, a mouse game where <i>you</i> are the brain (<code>index.html</code>). It showed that the body can walk at all.</li>
+ <li>Without help the ragdoll fell within a second, so we added an optional "balance help": an outside force that keeps the torso upright. Training uses it as "training wheels" that are slowly taken away.</li>
+ <li>We split the body into its own file, so a mouse or a network can drive the same muscles, and gave it senses (<code>sense()</code>).</li>
+ <li>We wrote the brain and evolution (<code>ai.js</code>) and checked in Node that learning really improves the walker.</li>
+ <li>This page: training plus a live replay, the brain picture, a chart and a log.</li>
+ <li>You spotted the AI cheating with a stiff-legged lurch. We added the fair rules and the training wheels, and checked in Node that the champion now takes real alternating steps with bent knees (<code>node test-ai.js 250 auto</code>).</li>
+ <li>You asked whether it learns from its mistakes. Evolution doesn't, so we added reinforcement learning (PPO) as a second learning method, with the same body, brain size and fair rules (<code>node test-rl.js</code>).</li></ol>
+ <h3>8. Things to try</h3>
+ <ul><li>Set balance help to None and press Start over: it's honest but very slow, and that's why training wheels exist.</li>
+ <li>Use Copy data and plot steps against distance: good walkers settle at around 0.5–0.9 m per step.</li>
+ <li>Watch the rhythm dot. Good walkers usually let it drive their hips in time.</li>
+ <li>Pause training and watch one champion over and over.</li>
+ <li>Run both methods for 10 minutes each and compare their charts, then use Copy data to compare them properly.</li></ul>
+</section>
+<script src="https://cdn.jsdelivr.net/npm/planck@1.5.1/dist/planck.min.js"></script>
+<script>window.planck||document.write('<script src="../node_modules/planck/dist/planck.min.js"><\/script>') // offline fallback when opened from the project folder</script>
+<script src="walker.js"></script><script src="ai.js"></script><script src="rl.js"></script><script src="render.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id),c=$('c'),ctx=c.getContext('2d'),stage=$('stage'),pal=Render.palette();
+const SAVE='walk-ai-v2',GROUPS=Walker.SENSES,MUSCLES=['L hip','L knee','L ankle','R hip','R knee','R ankle','L shoulder','L elbow','R shoulder','R elbow'];
+let stepsOf=[],skated=[];
+let pop,history=[],champ,champGen=0,help=200,champHelp=200,watch,cur=null,idx=0,scores=[],dists=[],why={},falls=[],lastFalls=[],genAssist=0,steps=0,stepsAt=performance.now(),rate=0;
+let W=0,H=0,camX=0,camY=0,acc=0,last=0,pauseUntil=0;
+
+const pickHelp=()=>$('assist').value==='auto'?help:+$('assist').value;
+function fresh(){pop=AI.population(40);history=[];help=200;champ=pop.genomes[0];champGen=0;lastFalls=[];beginGen();champHelp=genAssist;watch=AI.attempt(champ,champHelp);$('log').innerHTML=''}
+function beginGen(){idx=0;scores=[];dists=[];stepsOf=[];skated=[];why={fell:0,stalled:0,'out of time':0,finished:0};falls=[];genAssist=pickHelp();cur=null}
+try{const s=JSON.parse(localStorage.getItem(SAVE));if(s){pop=AI.population(40,4,s.genomes.map(g=>Float32Array.from(g)));pop.gen=s.gen;history=s.history;champ=Float32Array.from(s.champ);champGen=s.gen-1;$('assist').value=s.assist;help=s.help;champHelp=s.champHelp}}catch(e){}
+if(!pop)fresh();else{beginGen();watch=AI.attempt(champ,champHelp);history.slice(-30).forEach(logGen)}
+
+function save(){try{localStorage.setItem(SAVE,JSON.stringify({gen:pop.gen,genomes:pop.genomes.map(g=>Array.from(g,x=>+x.toFixed(4))),history,champ:Array.from(champ),assist:$('assist').value,help,champHelp}))}catch(e){}}
+function logGen(h){const li=document.createElement('li');li.textContent=`Gen ${h.gen}: best ${h.best.toFixed(1)} m in ${h.steps} steps, avg ${h.mean.toFixed(1)} m · help ${h.assist} · ${h.fell} fell, ${h.finished} finished`;$('log').prepend(li)}
+
+function endGen(){
+ const b=dists.indexOf(Math.max(...dists)),sorted=[...dists].sort((a,b)=>a-b);
+ const top=scores.indexOf(Math.max(...scores));
+ const h={gen:pop.gen,best:dists[top],steps:stepsOf[top],skated:+skated[top].toFixed(2),mean:dists.reduce((a,b)=>a+b)/dists.length,median:sorted[20],fell:why.fell,stalled:why.stalled,timeout:why['out of time'],finished:why.finished,assist:genAssist};
+ champ=pop.genomes[top].slice();champGen=pop.gen;champHelp=genAssist;lastFalls=falls;help=AI.wheels(help,h.best);
+ history.push(h);logGen(h);pop.next(scores);save();drawChart();beginGen();
+}
+function train(ms){
+ const end=performance.now()+ms;
+ while(performance.now()<end){
+  if(!cur)cur=AI.attempt(pop.genomes[idx],genAssist);
+  for(let k=0;k<30&&!cur.done;k++){cur.step();steps++}
+  if(cur.done){scores[idx]=cur.fitness();dists[idx]=cur.walked();stepsOf[idx]=cur.steps;skated[idx]=cur.drag;why[cur.why]++;if(cur.why==='fell')falls.push(cur.sim.torso.getPosition().x);cur=null;if(++idx===pop.size)endGen()}
+ }
+}
+
+// ---- reinforcement learning (PPO): one brain that improves after every batch of experience
+let mode='evo';try{mode=localStorage.getItem('walk-mode')||'evo'}catch(e){}$('mode').value=mode;
+const RLSAVE='walk-rl-v2';let agent,rlSnap;
+function freshRL(){agent=RL.agent($('assist').value==='auto'?{}:{assist:+$('assist').value});rlSnap={genome:agent.actor.slice(),help:agent.assist,gen:0,falls:[]}}
+freshRL();
+try{const s=JSON.parse(localStorage.getItem(RLSAVE));if(s){agent.actor.set(s.actor);agent.critic.set(s.critic);agent.logStd.set(s.logStd);agent.history=s.history;agent.updates=s.updates;agent.assist=s.assist;agent.auto=s.auto;agent.lrActor=s.lrActor??agent.lrActor;agent.lrCritic=s.lrCritic??agent.lrCritic;agent.mastered=s.mastered??0;rlSnap={genome:agent.actor.slice(),help:s.snapHelp,gen:s.updates,falls:[]}}}catch(e){}
+function saveRL(){try{localStorage.setItem(RLSAVE,JSON.stringify({actor:Array.from(agent.actor),critic:Array.from(agent.critic),logStd:Array.from(agent.logStd),history:agent.history.map(({falls,...x})=>x),updates:agent.updates,assist:agent.assist,auto:agent.auto,snapHelp:rlSnap.help,lrActor:agent.lrActor,lrCritic:agent.lrCritic,mastered:agent.mastered}))}catch(e){}}
+function logRL(h){const li=document.createElement('li');li.textContent=(h.test!=null?`Update ${h.gen}: test ${h.test.toFixed(1)} m (${h.testWhy}) · practice avg ${h.mean.toFixed(1)} m`:`Update ${h.gen}: practice avg ${h.mean.toFixed(1)} m`)+` · help ${h.assist} · noise ${h.noise.toFixed(2)}`+(h.restored!=null?` · got worse 5 times: back to saved best (${h.restored.toFixed(1)} m), learning more carefully`:'');$('log').prepend(li)}
+function trainRL(ms){const t0=agent.total,h=agent.work(()=>performance.now(),performance.now()+ms);steps+=agent.total-t0;
+ if(h){rlSnap={genome:agent.actor.slice(),help:h.assist,gen:h.gen,falls:h.falls};logRL(h);saveRL();drawChart()}}
+const hist=()=>mode==='rl'?agent.history:history;
+function restartWatch(){if(mode==='rl'){watch=AI.attempt(rlSnap.genome,rlSnap.help);watch.gen=rlSnap.gen}else{watch=AI.attempt(champ,champHelp);watch.gen=champGen}pauseUntil=0}
+function showMode(){
+ $('log').innerHTML='';hist().slice(-30).forEach(mode==='rl'?logRL:logGen);
+ $('chartT').textContent=mode==='rl'?'Progress per learning update':'Progress per generation';
+ $('chartP').textContent=mode==='rl'?'Green: test run with the noise off (what the brain can really do). Grey: average practice attempt with noise. Red dot: went back to the saved best brain. Dashed: finish.':'Green: best brain. Grey: average of all 40. Dashed: finish. Distances count only what real steps explain.';
+ restartWatch();drawChart();
+}
+$('mode').onchange=()=>{mode=$('mode').value;try{localStorage.setItem('walk-mode',mode)}catch(e){}showMode()};
+$('assist').onchange=()=>{const v=$('assist').value;agent.auto=v==='auto';if(!agent.auto)agent.assist=+v};
+
+function resize(){const d=devicePixelRatio||1;W=stage.clientWidth;H=stage.clientHeight;c.width=W*d;c.height=H*d;ctx.setTransform(d,0,0,d,0,0)}
+const ro=new ResizeObserver(()=>{resize();drawChart()});ro.observe(stage);ro.observe($('chart'));resize();
+
+// colour for an activation: green positive, orange-red negative
+const tint=(v,a)=>v>=0?`rgba(138,166,28,${a})`:`rgba(210,71,31,${a})`;
+function brain(v,top,h){
+ const acts=watch.acts;if(!acts)return;
+ const xs=[W*0.16,W*0.5,W*0.82],col=[];
+ let k=0;col.push(GROUPS.map(([n,len])=>{const s=acts[0].slice(k,k+len),m=s.reduce((a,b)=>a+b,0)/len,from=k;k+=len;return{v:m,label:n,from,len}}));
+ col.push(Array.from(acts[1],a=>({v:a})));col.push(Array.from(acts[2],(a,i)=>({v:a,label:MUSCLES[i]})));
+ const pos=col.map((L,l)=>L.map((n,i)=>[xs[l],top+(i+0.5)*h/L.length]));
+ ctx.lineWidth=1;
+ for(let l=1;l<3;l++)col[l].forEach((n,j)=>col[l-1].forEach((m,i)=>{
+  const w=l===1?Array.from({length:m.len},(_,q)=>AI.weight(champOf(),1,m.from+q,j)).reduce((a,b)=>a+b,0):AI.weight(champOf(),2,i,j);
+  const a=Math.min(0.55,Math.abs(w*m.v)*0.35+0.03);ctx.strokeStyle=tint(w*m.v,a);ctx.beginPath();ctx.moveTo(...pos[l-1][i]);
+  const [x1,y1]=pos[l-1][i],[x2,y2]=pos[l][j];ctx.bezierCurveTo((x1+x2)/2,y1,(x1+x2)/2,y2,x2,y2);ctx.stroke()}));
+ ctx.font='600 13px Nunito,system-ui';
+ col.forEach((L,l)=>L.forEach((n,i)=>{const [x,y]=pos[l][i],r=3+Math.min(1,Math.abs(n.v))*(l===1?5:8);
+  ctx.fillStyle=v('--card');ctx.strokeStyle=v('--far');ctx.lineWidth=1.2;ctx.beginPath();ctx.arc(x,y,l===1?7:11,0,7);ctx.fill();ctx.stroke();
+  ctx.fillStyle=tint(n.v,1);ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill();
+  if(n.label&&(l===0||H>560||i%2===0)){ctx.fillStyle=v('--far');ctx.textAlign=l===0?'right':'left';ctx.fillText(n.label,l===0?x-16:x+16,y+4)}}));
+ ctx.fillStyle=v('--far');ctx.textAlign='center';ctx.fillText('thinking',xs[1],top+h+14);ctx.fillText('muscles',xs[2],top+h+14);ctx.fillText('senses',xs[0],top+h+14);
+}
+const champOf=()=>watch.genome;
+
+function drawChart(){
+ const cv=$('chart'),cx=cv.getContext('2d'),d=devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;if(!w)return;
+ cv.width=w*d;cv.height=h*d;cx.setTransform(d,0,0,d,0,0);const v=pal(performance.now());
+ const HS=hist(),n=Math.max(2,HS.length),max=Math.max(26,...HS.map(x=>Math.max(x.best,x.test??0))),X=i=>8+i/(n-1)*(w-16),Y=m=>h-14-m/max*(h-24);
+ cx.strokeStyle=v('--far');cx.setLineDash([4,4]);cx.beginPath();cx.moveTo(0,Y(25));cx.lineTo(w,Y(25));cx.stroke();cx.setLineDash([]);
+ const top=x=>mode==='rl'?(x.test??x.best):x.best;
+ cx.strokeStyle=v('--far');cx.lineWidth=2.5;cx.beginPath();HS.forEach((x,i)=>cx.lineTo(X(i),Y(x.mean)));cx.stroke();
+ cx.strokeStyle=v('--green');cx.beginPath();HS.forEach((x,i)=>cx.lineTo(X(i),Y(top(x))));cx.stroke();
+ cx.fillStyle=v('--red');HS.forEach((x,i)=>{if(x.restored!=null){cx.beginPath();cx.arc(X(i),Y(top(x)),3.5,0,7);cx.fill()}});
+ cx.fillStyle=v('--far');cx.font='600 12px Nunito,system-ui';cx.fillText(HS.length?`${HS.length} ${mode==='rl'?'updates':'generations'}`:'Nothing learned yet',8,h-1);
+}
+
+$('copy').onclick=async()=>{const rows=mode==='rl'?['update,test_walked_m,test_steps,test_result,attempts,best_practice_m,mean_practice_m,avg_reward,fell,finished,balance_help,noise,clipped_fraction,restored_to_m',...agent.history.map(h=>[h.gen,(h.test??0).toFixed(3),h.testSteps??'',h.testWhy??'',h.attempts,h.best.toFixed(3),h.mean.toFixed(3),h.ret.toFixed(3),h.fell,h.finished,h.assist,h.noise.toFixed(3),h.clipped.toFixed(3),h.restored??''].join(','))].join('\n'):['generation,best_walked_m,best_steps,best_skated_m,mean_m,median_m,fell,stalled,timeout,finished,balance_help',...history.map(h=>[h.gen,h.best.toFixed(3),h.steps,h.skated,h.mean.toFixed(3),h.median.toFixed(3),h.fell,h.stalled,h.timeout,h.finished,h.assist].join(','))].join('\n');
+ try{await navigator.clipboard.writeText(rows);$('copy').textContent='Copied!'}catch(e){$('copy').textContent='Copy blocked'}setTimeout(()=>$('copy').textContent='Copy data (CSV)',1500)};
+$('reset').onclick=()=>{if(mode==='rl'){try{localStorage.removeItem(RLSAVE)}catch(e){}freshRL();showMode()}else{try{localStorage.removeItem(SAVE)}catch(e){}fresh();showMode()}};
+
+function loop(now){
+ (mode==='rl'?trainRL:train)(+$('speed').value);
+ acc=Math.min(acc+(now-(last||now))/1000,0.1);last=now;
+ while(acc>=Walker.DT){acc-=Walker.DT;
+  if(!watch.done)watch.step();
+  else if(!pauseUntil)pauseUntil=now+1200; // show how it ended, then restart with the newest champion
+  else if(now>pauseUntil)restartWatch()}
+ if(now-stepsAt>1000){rate=steps/((now-stepsAt)/1000);steps=0;stepsAt=now}
+ const v=pal(now),p=watch.sim.torso.getPosition(),d=Math.max(0,Walker.distance(watch.sim));
+ camX+=(p.x-camX)*0.08;camY+=(Walker.groundY(p.x)-camY)*0.05;
+ ctx.fillStyle=v('--card');ctx.fillRect(0,0,W,H);
+ brain(v,96,H*0.42);
+ Render.scene(ctx,watch.sim,{W,top:H*0.42+110,height:H-(H*0.42+110),ppm:Math.min((H*0.5)/4.4,W/3.2),camX,camY,v,falls:mode==='rl'?rlSnap.falls:lastFalls});
+ const g=watch.gen??0;
+ $('gen').textContent=(mode==='rl'?'Update ':'Generation ')+g;$('dist').textContent=d.toFixed(1)+' m';$('prog').style.width=Math.min(100,d/Walker.GOAL*100)+'%';
+ if(mode==='rl')$('watch').textContent=(watch.done?`Policy ${watch.why} at ${d.toFixed(1)} m`:g?`Policy after ${g} learning updates`:'Untrained policy')+` · ${watch.steps} steps · help ${rlSnap.help} · critic expects ${agent.value(Walker.sense(watch.sim)).toFixed(1)} more reward`;
+ else $('watch').textContent=(history.length?(watch.done?`Best brain ${watch.why} at ${d.toFixed(1)} m`:`Best brain of generation ${g}`):'Random brain, never trained')+` · ${watch.steps} steps · balance help ${champHelp}`;
+ $('status').textContent=!+$('speed').value?'Paused: watching only':mode==='rl'?agent.learning?`Learning from the last ${agent.batch} moments, then a test run with the noise off · ${Math.round(rate).toLocaleString()} steps/s`:`Exploring with noise: ${agent.buf.length} of ${agent.batch} moments until the next learning update · help ${agent.assist} · ${Math.round(rate).toLocaleString()} steps/s`:`Testing brain ${idx+1} of 40 in generation ${pop.gen} · help ${genAssist} · ${Math.round(rate).toLocaleString()} physics steps/s`;
+ requestAnimationFrame(loop);
+}
+showMode();requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
