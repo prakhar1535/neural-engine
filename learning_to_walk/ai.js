@@ -50,8 +50,8 @@
 
   // One attempt: a fresh body driven by one brain until it falls, finishes, times out or stalls.
   // policy (optional) replaces think(): reinforcement learning passes one that adds exploration noise.
-  function attempt(genome, assist, policy) {
-    const sim = Walker.create();
+  function attempt(genome, assist, policy, terrain) {
+    const sim = Walker.create({ terrain });
     sim.assist = assist;
     const a = { sim, genome, acts: null, best: 0, bestT: 0, done: false, why: '', drag: 0, steps: 0, lastFoot: '', down: { footL: true, footR: true } };
     a.step = () => {

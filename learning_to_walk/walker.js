@@ -17,18 +17,39 @@
     ['shL', -2.6, 2.6, 40], ['elL', 0, 2.4, 25], ['shR', -2.6, 2.6, 40], ['elR', 0, 2.4, 25],
   ];
 
-  function groundY(x) {
-    for (let i = 1; i < TERRAIN.length; i++) {
-      const [x0, y0] = TERRAIN[i - 1], [x1, y1] = TERRAIN[i];
+  function groundY(x, terrain = TERRAIN) {
+    for (let i = 1; i < terrain.length; i++) {
+      const [x0, y0] = terrain[i - 1], [x1, y1] = terrain[i];
       if (x <= x1 && x1 > x0) return y0 + (y1 - y0) * Math.max(0, (x - x0) / (x1 - x0));
     }
     return 0;
   }
 
-  function create() {
+  // A different track of the same kind, for validation: tracks the brain has never trained on.
+  // The same seed always gives the same track.
+  function randomTerrain(seed) {
+    let a = seed >>> 0;
+    const rnd = () => { a = (a + 0x6D2B79F5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t ^= t + Math.imul(t ^ (t >>> 7), 61 | t); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const pts = [[-5, 0], [3 + rnd() * 1.5, 0]];
+    let x = pts[1][0];
+    while (x < 26) {
+      const kind = Math.floor(rnd() * 4), last = () => pts[pts.length - 1];
+      if (kind === 0) { const d = 0.04 + rnd() * 0.06; pts.push([x + 0.2, -d], [x + 0.5, -d], [x + 0.7, 0]); x += 0.7; }          // notch
+      else if (kind === 1) { const h = 0.1 + rnd() * 0.2, w = 1 + rnd() * 1.5; pts.push([x + 1.5, h], [x + 1.5 + w, h], [x + 3 + w, 0]); x += 3 + w; } // hill
+      else if (kind === 2) { const h = 0.04 + rnd() * 0.05; pts.push([x + 0.15, h], [x + 0.3, 0]); x += 0.3; }                    // bump
+      else { const d = 0.15 + rnd() * 0.2; pts.push([x + 2, -d], [x + 4, 0]); x += 4; }                                            // dip
+      x += 1.5 + rnd() * 2.5;
+      if (last()[0] < x) pts.push([x, 0]);
+    }
+    pts.push([Math.max(x + 2, 32), 0], [Math.max(x + 2, 32), 4]);
+    return pts;
+  }
+
+  function create(opts = {}) {
+    const terrain = opts.terrain || TERRAIN;
     const world = new World({ gravity: Vec2(0, -10) });
     const ground = world.createBody();
-    ground.createFixture(new Chain(TERRAIN.map(([x, y]) => Vec2(x, y))), { friction: 1, userData: 'ground' });
+    ground.createFixture(new Chain(terrain.map(([x, y]) => Vec2(x, y))), { friction: 1, userData: 'ground' });
 
     const x = START_X, D = 60, part = { density: D, friction: 1, filterGroupIndex: -1 };
     const body = (cx, cy, hw, hh, tag, ox = 0) => {
@@ -46,7 +67,7 @@
     const joints = JOINTS.map(([, lo, hi, tq], i) => world.createJoint(new RevoluteJoint(
       { enableLimit: true, lowerAngle: lo, upperAngle: hi, enableMotor: true, maxMotorTorque: tq }, pairs[i][0], pairs[i][1], Vec2(x, pairs[i][2]))));
 
-    const sim = { world, torso, L, R, AL, AR, joints, t: 0, fallen: false, won: false, assist: ASSIST, touch: { footL: 0, footR: 0 } };
+    const sim = { world, torso, L, R, AL, AR, joints, terrain, t: 0, fallen: false, won: false, assist: ASSIST, touch: { footL: 0, footR: 0 } };
     world.on('begin-contact', c => {
       const tags = [c.getFixtureA().getUserData(), c.getFixtureB().getUserData()];
       if (tags.includes('ground') && (tags.includes('head') || tags.includes('torso'))) sim.fallen = true;
@@ -76,7 +97,7 @@
     sim.t += DT;
     // posture: a hunched lurch or a crawl is not walking. Head below 1.25 m (standing is 1.7) or torso leaning past ~45 degrees is a fall.
     const head = sim.torso.getWorldPoint(Vec2(0, 0.44));
-    if (head.y - groundY(head.x) < HEAD_MIN || Math.abs(sim.torso.getAngle()) > LEAN_MAX) sim.fallen = true;
+    if (head.y - groundY(head.x, sim.terrain) < HEAD_MIN || Math.abs(sim.torso.getAngle()) > LEAN_MAX) sim.fallen = true;
     if (distance(sim) >= GOAL) sim.won = true;
   }
 
@@ -96,18 +117,18 @@
   const SENSES = [['goal', 1], ['body', 2], ['joints', 10], ['speeds', 3], ['feet', 2], ['sight', 3], ['rhythm', 2]];
   const RHYTHM_HZ = 1.2; // a built-in metronome, about one stride per second
   function sense(sim) {
-    const t = sim.torso, p = t.getPosition(), v = t.getLinearVelocity(), g = groundY(p.x), w = 2 * Math.PI * RHYTHM_HZ * sim.t;
+    const t = sim.torso, p = t.getPosition(), v = t.getLinearVelocity(), g = groundY(p.x, sim.terrain), w = 2 * Math.PI * RHYTHM_HZ * sim.t;
     return [
       distance(sim) / GOAL,                                             // goal: how far along the track
       t.getAngle(), (p.y - g - 1.26) * 2,                               // body: lean and height
       ...sim.joints.map((j, i) => norm(i, j.getJointAngle())),          // joints: where each limb is
       v.x / 3, v.y / 3, t.getAngularVelocity() / 5,                     // speeds: moving, falling, tipping
       sim.touch.footL > 0 ? 1 : -1, sim.touch.footR > 0 ? 1 : -1,       // feet: on the ground or not
-      ...[0.5, 1, 1.5].map(d => (groundY(p.x + d) - g) * 4),            // sight: ground ahead going up or down
+      ...[0.5, 1, 1.5].map(d => (groundY(p.x + d, sim.terrain) - g) * 4),            // sight: ground ahead going up or down
       Math.sin(w), Math.cos(w),                                         // rhythm
     ];
   }
 
-  const api = { create, step, sense, distance, fromMouse, groundY, TERRAIN, JOINTS, SENSES, GOAL, START_X, DT };
+  const api = { create, step, sense, distance, fromMouse, groundY, randomTerrain, TERRAIN, JOINTS, SENSES, GOAL, START_X, DT };
   if (typeof module !== 'undefined') module.exports = api; else root.Walker = api;
 })(this);
