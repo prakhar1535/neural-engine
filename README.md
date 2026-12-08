@@ -57,13 +57,20 @@ node test-ai.js 40 auto        # evolution improves over generations
 node test-rl.js 400000 200     # backprop is correct, and PPO learns
 ```
 
-See [`learning_to_walk/README.md`](learning_to_walk/README.md) for what each file does.
+**Train and validate a model** (faster than the browser, and saved to disk):
+
+```sh
+node train.js ppo --minutes 30                # saves models/<name>.json and runs/<name>.csv
+node validate.js models/<name>.json           # training track + 10 unseen tracks, with and without help
+```
+
+See [`learning_to_walk/README.md`](learning_to_walk/README.md) for what each file does and the model file format.
 
 ## Repo layout
 
 ```
 neural-net-gen/
-├── learning_to_walk/     example 1
+├── learning_to_walk/     example 1 (models/ = trained brains, runs/ = training logs)
 ├── docs/screenshots/     images for this README
 ├── package.json          shared dependency: planck (2D physics), used by every example
 └── node_modules/         (not committed; run npm install)

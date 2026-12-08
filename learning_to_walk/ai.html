@@ -35,6 +35,9 @@ aside{display:flex;flex-direction:column;gap:12px}
 label{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:6px 0;font-weight:600}
 select,button{font:700 16px Nunito,system-ui,sans-serif;min-height:44px;border-radius:12px;border:1.5px solid var(--far);background:var(--bg);color:var(--ink);padding:6px 12px}
 button{cursor:pointer}.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.file{position:relative;display:inline-flex;align-items:center;margin:0;font:700 16px Nunito,system-ui,sans-serif;min-height:44px;border-radius:12px;border:1.5px solid var(--far);padding:6px 12px;cursor:pointer}
+.file input{position:absolute;inset:0;opacity:0;cursor:pointer}.file:focus-within{outline:3px solid var(--green);outline-offset:2px}
+#loadedBar[hidden]{display:none}
 button:focus-visible,select:focus-visible{outline:3px solid var(--green);outline-offset:2px}
 .fig{position:relative;height:170px}.fig canvas{position:absolute;inset:0;width:100%;height:100%}
 #log{margin:0;padding:0;list-style:none;font-size:14px;max-height:190px;overflow:auto;font-variant-numeric:tabular-nums}
@@ -56,7 +59,9 @@ code{background:var(--track);padding:1px 5px;border-radius:5px}
    <label>Learning method <select id="mode"><option value="evo">Evolution (generations)</option><option value="rl">Reinforcement (PPO)</option></select></label>
    <label>Speed <select id="speed"><option value="0">Paused (watch only)</option><option value="3">Slow</option><option value="6" selected>Normal</option><option value="10">Fast</option></select></label>
    <label>Balance help <select id="assist"><option value="auto" selected>Auto (training wheels)</option><option value="0">None (real physics)</option><option value="100">Half</option><option value="200">Full</option></select></label>
-   <div class="btns"><button id="copy">Copy data (CSV)</button><button id="reset">Start over</button></div></div>
+   <div class="btns"><button id="copy">Copy data (CSV)</button><button id="reset">Start over</button></div>
+   <div class="btns"><label class="file">Watch a model file<input type="file" id="modelFile" accept=".json,application/json"></label><button id="exportModel">Copy model (JSON)</button></div>
+   <p class="sub" id="loadedBar" hidden><span id="loadedInfo"></span> <button id="unload">Stop watching</button></p></div>
   <div class="box"><h3 id="chartT">Progress per generation</h3><div class="fig"><canvas id="chart"></canvas></div>
    <p class="sub" id="chartP"></p></div>
   <div class="box"><h3>Log</h3><ul id="log"></ul></div>
@@ -170,7 +175,8 @@ function logRL(h){const li=document.createElement('li');li.textContent=(h.test!=
 function trainRL(ms){const t0=agent.total,h=agent.work(()=>performance.now(),performance.now()+ms);steps+=agent.total-t0;
  if(h){rlSnap={genome:agent.actor.slice(),help:h.assist,gen:h.gen,falls:h.falls};logRL(h);saveRL();drawChart()}}
 const hist=()=>mode==='rl'?agent.history:history;
-function restartWatch(){if(mode==='rl'){watch=AI.attempt(rlSnap.genome,rlSnap.help);watch.gen=rlSnap.gen}else{watch=AI.attempt(champ,champHelp);watch.gen=champGen}pauseUntil=0}
+let loaded=null; // a saved model file being watched instead of the live training
+function restartWatch(){if(loaded){watch=AI.attempt(loaded.g,loaded.help);watch.gen=null}else if(mode==='rl'){watch=AI.attempt(rlSnap.genome,rlSnap.help);watch.gen=rlSnap.gen}else{watch=AI.attempt(champ,champHelp);watch.gen=champGen}pauseUntil=0}
 function showMode(){
  $('log').innerHTML='';hist().slice(-30).forEach(mode==='rl'?logRL:logGen);
  $('chartT').textContent=mode==='rl'?'Progress per learning update':'Progress per generation';
@@ -221,6 +227,23 @@ $('copy').onclick=async()=>{const rows=mode==='rl'?['update,test_walked_m,test_s
  try{await navigator.clipboard.writeText(rows);$('copy').textContent='Copied!'}catch(e){$('copy').textContent='Copy blocked'}setTimeout(()=>$('copy').textContent='Copy data (CSV)',1500)};
 $('reset').onclick=()=>{if(mode==='rl'){try{localStorage.removeItem(RLSAVE)}catch(e){}freshRL();showMode()}else{try{localStorage.removeItem(SAVE)}catch(e){}fresh();showMode()}};
 
+$('modelFile').onchange=async e=>{
+ const f=e.target.files[0];e.target.value='';if(!f)return;
+ try{const m=JSON.parse(await f.text());
+  if(m.format!=='learning-to-walk/brain-v1'||!Array.isArray(m.genome)||m.genome.length!==AI.GENES)throw new Error('not a brain file');
+  loaded={...m,g:Float32Array.from(m.genome,Number),name:String(m.name||f.name).slice(0,40),help:Math.max(0,Math.min(200,+m.help||0))};
+  $('loadedInfo').textContent=`Watching ${loaded.name} (help ${loaded.help}). Training continues in the background.`;$('loadedBar').hidden=false;restartWatch();
+ }catch(err){$('loadedInfo').textContent=`Couldn't load that file: ${err.message}.`;$('loadedBar').hidden=false}
+};
+$('unload').onclick=()=>{loaded=null;$('loadedBar').hidden=true;restartWatch()};
+$('exportModel').onclick=async()=>{
+ const rl=mode==='rl',HS=hist(),last=HS[HS.length-1];
+ const m={format:'learning-to-walk/brain-v1',name:`${rl?'ppo':'evo'}-browser-${new Date().toISOString().slice(0,10)}`,method:rl?'ppo':'evo',layers:AI.LAYERS,
+  genome:Array.from(rl?rlSnap.genome:champ,x=>+x.toFixed(6)),help:rl?rlSnap.help:champHelp,
+  test:last?{walked:+(rl?last.test??0:last.best).toFixed(3),steps:rl?last.testSteps:last.steps,why:rl?last.testWhy:''}:null,
+  trained:{physicsSteps:null,seconds:null,rounds:HS.length,roundsAre:rl?'learning updates':'generations'},created:new Date().toISOString()};
+ try{await navigator.clipboard.writeText(JSON.stringify(m));$('exportModel').textContent='Copied! Paste into a .json file'}catch(e){$('exportModel').textContent='Copy blocked'}
+ setTimeout(()=>$('exportModel').textContent='Copy model (JSON)',2500)};
 function loop(now){
  (mode==='rl'?trainRL:train)(+$('speed').value);
  acc=Math.min(acc+(now-(last||now))/1000,0.1);last=now;
@@ -235,8 +258,9 @@ function loop(now){
  brain(v,96,H*0.42);
  Render.scene(ctx,watch.sim,{W,top:H*0.42+110,height:H-(H*0.42+110),ppm:Math.min((H*0.5)/4.4,W/3.2),camX,camY,v,falls:mode==='rl'?rlSnap.falls:lastFalls});
  const g=watch.gen??0;
- $('gen').textContent=(mode==='rl'?'Update ':'Generation ')+g;$('dist').textContent=d.toFixed(1)+' m';$('prog').style.width=Math.min(100,d/Walker.GOAL*100)+'%';
- if(mode==='rl')$('watch').textContent=(watch.done?`Policy ${watch.why} at ${d.toFixed(1)} m`:g?`Policy after ${g} learning updates`:'Untrained policy')+` · ${watch.steps} steps · help ${rlSnap.help} · critic expects ${agent.value(Walker.sense(watch.sim)).toFixed(1)} more reward`;
+ $('gen').textContent=loaded?loaded.name:(mode==='rl'?'Update ':'Generation ')+g;$('dist').textContent=d.toFixed(1)+' m';$('prog').style.width=Math.min(100,d/Walker.GOAL*100)+'%';
+ if(loaded)$('watch').textContent=`Saved model · ${loaded.method==='ppo'?'PPO':'evolution'}, ${loaded.trained?.rounds??'?'} ${loaded.trained?.roundsAre??'rounds'} · ${watch.done?`${watch.why} at ${d.toFixed(1)} m`:`${watch.steps} steps`} · help ${loaded.help}`;
+ else if(mode==='rl')$('watch').textContent=(watch.done?`Policy ${watch.why} at ${d.toFixed(1)} m`:g?`Policy after ${g} learning updates`:'Untrained policy')+` · ${watch.steps} steps · help ${rlSnap.help} · critic expects ${agent.value(Walker.sense(watch.sim)).toFixed(1)} more reward`;
  else $('watch').textContent=(history.length?(watch.done?`Best brain ${watch.why} at ${d.toFixed(1)} m`:`Best brain of generation ${g}`):'Random brain, never trained')+` · ${watch.steps} steps · balance help ${champHelp}`;
  $('status').textContent=!+$('speed').value?'Paused: watching only':mode==='rl'?agent.learning?`Learning from the last ${agent.batch} moments, then a test run with the noise off · ${Math.round(rate).toLocaleString()} steps/s`:`Exploring with noise: ${agent.buf.length} of ${agent.batch} moments until the next learning update · help ${agent.assist} · ${Math.round(rate).toLocaleString()} steps/s`:`Testing brain ${idx+1} of 40 in generation ${pop.gen} · help ${genAssist} · ${Math.round(rate).toLocaleString()} physics steps/s`;
  requestAnimationFrame(loop);
